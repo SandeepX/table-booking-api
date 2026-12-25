@@ -1,0 +1,86 @@
+# Isolated test stack: its own PostgreSQL database, Redis, Mailpit and a one-off
+# e2e runner. Usage:
+#   docker compose -f docker-compose.test.yml up --build --abort-on-container-exit --exit-code-from e2e e2e
+#   docker compose -f docker-compose.test.yml down -v
+name: table-booking-test
+
+services:
+  db-test:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: booking_test
+      POSTGRES_PASSWORD: booking_test_password
+      POSTGRES_DB: booking_test
+    volumes:
+      - pgtestdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U booking_test -d booking_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis-test:
+    image: redis:8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mailpit-test:
+    image: axllent/mailpit:latest
+
+  e2e:
+    build:
+      context: .
+      target: development
+    environment:
+      NODE_ENV: test
+      PRISMA_HIDE_UPDATE_MESSAGE: "1"
+      PORT: 3000
+      API_PREFIX: api/v1
+      CORS_ORIGINS: http://localhost:5173
+      SWAGGER_ENABLED: "false"
+      DATABASE_URL: postgresql://booking_test:booking_test_password@db-test:5432/booking_test?schema=public
+      REDIS_HOST: redis-test
+      REDIS_PORT: 6379
+      REDIS_DB: 0
+      JWT_ACCESS_SECRET: test-only-access-secret-at-least-32-characters-long
+      JWT_ACCESS_TTL_SECONDS: 900
+      REFRESH_TOKEN_TTL_DAYS: 7
+      GOOGLE_CLIENT_ID: test-google-client-id
+      DEPOSIT_PER_SEAT_PAISA: 50000
+      BOOKING_HOLD_MINUTES: 15
+      MAX_BOOKING_DURATION_MINUTES: 240
+      MAX_ADVANCE_BOOKING_DAYS: 60
+      API_PUBLIC_URL: http://localhost:3000
+      PAYMENT_SUCCESS_REDIRECT_URL: http://localhost:5173/payment/result?status=success
+      PAYMENT_FAILURE_REDIRECT_URL: http://localhost:5173/payment/result?status=failed
+      ESEWA_PRODUCT_CODE: EPAYTEST
+      ESEWA_SECRET_KEY: "8gBm/:&EnhH.1/q"
+      ESEWA_FORM_URL: https://rc-epay.esewa.com.np/api/epay/main/v2/form
+      ESEWA_STATUS_URL: https://rc-epay.esewa.com.np/api/epay/transaction/status/
+      KHALTI_BASE_URL: https://dev.khalti.com/api/v2
+      KHALTI_SECRET_KEY: test-khalti-secret-key
+      MAIL_TRANSPORT: smtp
+      MAIL_HOST: mailpit-test
+      MAIL_PORT: 1025
+      MAIL_FROM: "Table Booking <no-reply@tablebooking.test>"
+      THROTTLE_TTL_MS: 60000
+      THROTTLE_LIMIT: 1000
+    command:
+      [
+        "sh",
+        "-c",
+        "npx prisma generate && npx prisma migrate deploy && NODE_OPTIONS=--experimental-vm-modules npx jest --config ./test/jest-e2e.json --runInBand",
+      ]
+    depends_on:
+      db-test:
+        condition: service_healthy
+      redis-test:
+        condition: service_healthy
+      mailpit-test:
+        condition: service_started
+
+volumes:
+  pgtestdata:
