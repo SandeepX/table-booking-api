@@ -1,14 +1,20 @@
 import { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
+import { Test, TestingModuleBuilder } from '@nestjs/testing';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { PrismaService } from '../../src/infra/prisma/prisma.service';
+
+export type TestAppCustomizer = (
+  builder: TestingModuleBuilder,
+) => TestingModuleBuilder;
 
 /**
  * Boots the real AppModule against the test database. Refuses to run against
  * anything that is not clearly a test environment.
  */
-export async function createTestApp(): Promise<INestApplication> {
+export async function createTestApp(
+  customize?: TestAppCustomizer,
+): Promise<INestApplication> {
   if (process.env.NODE_ENV !== 'test') {
     throw new Error('E2E tests must run with NODE_ENV=test');
   }
@@ -19,9 +25,13 @@ export async function createTestApp(): Promise<INestApplication> {
     );
   }
 
-  const moduleRef = await Test.createTestingModule({
+  let builder = Test.createTestingModule({
     imports: [AppModule],
-  }).compile();
+  });
+  if (customize) {
+    builder = customize(builder);
+  }
+  const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication({ logger: false });
   configureApp(app);

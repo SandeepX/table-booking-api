@@ -1,0 +1,211 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../infra/prisma/prisma.service';
+import { Prisma, Role, User } from '../../generated/prisma/client';
+
+export const PUBLIC_USER_SELECT = {
+  id: true,
+  email: true,
+  name: true,
+  phone: true,
+  role: true,
+  isActive: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+export interface PublicUser {
+  id: string;
+  email: string;
+  name: string;
+  phone: string | null;
+  role: Role;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export function toPublicUser(user: User): PublicUser {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    phone: user.phone,
+    role: user.role,
+    isActive: user.isActive,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+  };
+}
+
+export interface CreateUserData {
+  email: string;
+  name: string;
+  passwordHash?: string | null;
+  googleId?: string | null;
+  phone?: string | null;
+  role?: Role;
+}
+
+export interface UpdateProfileData {
+  name?: string;
+  phone?: string | null;
+}
+
+export interface AdminUpdateUserData extends UpdateProfileData {
+  role?: Role;
+  isActive?: boolean;
+}
+
+export interface ListUsersParams {
+  skip: number;
+  take: number;
+  role?: Role;
+  isActive?: boolean;
+  search?: string;
+}
+
+@Injectable()
+export class UsersRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  findByEmail(email: string): Promise<User | null> {
+    return this.prisma.user.findUnique({ where: { email } });
+  }
+
+  findByGoogleId(googleId: string): Promise<User | null> {
+    return this.prisma.user.findUnique({ where: { googleId } });
+  }
+
+  findById(id: string): Promise<User | null> {
+    return this.prisma.user.findUnique({ where: { id } });
+  }
+
+  findPublicById(id: string): Promise<PublicUser | null> {
+    return this.prisma.user.findUnique({
+      where: { id },
+      select: PUBLIC_USER_SELECT,
+    });
+  }
+
+  create(data: CreateUserData): Promise<User> {
+    return this.prisma.user.create({
+      data: {
+        email: data.email,
+        name: data.name,
+        passwordHash: data.passwordHash ?? null,
+        googleId: data.googleId ?? null,
+        phone: data.phone ?? null,
+        role: data.role ?? Role.CUSTOMER,
+      },
+    });
+  }
+
+  linkGoogleAccount(id: string, googleId: string): Promise<User> {
+    return this.prisma.user.update({
+      where: { id },
+      data: { googleId },
+    });
+  }
+
+  updateProfile(id: string, data: UpdateProfileData): Promise<PublicUser> {
+    return this.prisma.user.update({
+      where: { id },
+      data: {
+        ...(data.name !== undefined ? { name: data.name } : {}),
+        ...(data.phone !== undefined ? { phone: data.phone } : {}),
+      },
+      select: PUBLIC_USER_SELECT,
+    });
+  }
+
+  /** Updates the password hash and revokes every refresh token for the user. */
+  async updatePasswordHash(id: string, passwordHash: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id },
+        data: { passwordHash },
+      });
+      await tx.refreshToken.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    });
+  }
+
+  async list(params: ListUsersParams): Promise<{
+    users: PublicUser[];
+    total: number;
+  }> {
+    const where: Prisma.UserWhereInput = {
+      ...(params.role !== undefined ? { role: params.role } : {}),
+      ...(params.isActive !== undefined ? { isActive: params.isActive } : {}),
+      ...(params.search
+        ? {
+            OR: [
+              { email: { contains: params.search, mode: 'insensitive' } },
+              { name: { contains: params.search, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+
+    const [users, total] = await this.prisma.$transaction([
+      this.prisma.user.findMany({
+        where,
+        select: PUBLIC_USER_SELECT,
+        orderBy: { createdAt: 'desc' },
+        skip: params.skip,
+        take: params.take,
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+
+    return { users, total };
+  }
+
+  countActiveAdmins(): Promise<number> {
+    return this.prisma.user.count({
+      where: { role: Role.ADMIN, isActive: true },
+    });
+  }
+
+  /**
+   * Admin update. Deactivation revokes all refresh tokens in the same
+   * transaction so the user cannot mint new access tokens.
+   */
+  adminUpdate(id: string, data: AdminUpdateUserData): Promise<PublicUser> {
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id },
+        data: {
+          ...(data.name !== undefined ? { name: data.name } : {}),
+          ...(data.phone !== undefined ? { phone: data.phone } : {}),
+          ...(data.role !== undefined ? { role: data.role } : {}),
+          ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
+        },
+        select: PUBLIC_USER_SELECT,
+      });
+      if (data.isActive === false) {
+        await tx.refreshToken.updateMany({
+          where: { userId: id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+      return updated;
+    });
+  }
+
+  /** Soft-deletes a user (isActive=false) and revokes all refresh tokens. */
+  async deactivate(id: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id },
+        data: { isActive: false },
+      });
+      await tx.refreshToken.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    });
+  }
+}
