@@ -1,0 +1,79 @@
+import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
+import { AuthProvider } from './auth/AuthContext';
+import { Layout } from './components/Layout';
+import { RequireAuth, RequireRole } from './components/RequireAuth';
+import { BookingsPage } from './pages/BookingsPage';
+import { HomePage } from './pages/HomePage';
+import { LoginPage } from './pages/LoginPage';
+import { PaymentResultPage } from './pages/PaymentResultPage';
+import { ProfilePage } from './pages/ProfilePage';
+import { RegisterPage } from './pages/RegisterPage';
+import { TablesAdminPage } from './pages/TablesAdminPage';
+import { UsersAdminPage } from './pages/UsersAdminPage';
+
+function NotFoundPage() {
+  return (
+    <section className="container page">
+      <div className="card empty-state">
+        <span className="eyebrow">404</span>
+        <h1 className="page-title">This page isn&apos;t on the menu</h1>
+        <p className="muted">
+          The page you were looking for doesn&apos;t exist or has moved.
+        </p>
+        <Link to="/" className="btn btn--primary">
+          Back to reservations
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route element={<Layout />}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/payment/result" element={<PaymentResultPage />} />
+            <Route
+              path="/bookings"
+              element={
+                <RequireAuth>
+                  <BookingsPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/profile"
+              element={
+                <RequireAuth>
+                  <ProfilePage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/admin/tables"
+              element={
+                <RequireRole roles={['ADMIN']}>
+                  <TablesAdminPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/users"
+              element={
+                <RequireRole roles={['ADMIN']}>
+                  <UsersAdminPage />
+                </RequireRole>
+              }
+            />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}
