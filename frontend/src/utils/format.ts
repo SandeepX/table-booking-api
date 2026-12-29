@@ -1,4 +1,11 @@
-import type { BookingStatus, PaymentProvider, PaymentStatus, Role } from '../api/types';
+import type {
+  BookingStatus,
+  PaymentProvider,
+  PaymentStatus,
+  RefundStatus,
+  RefundStatusFilter,
+  Role,
+} from '../api/types';
 
 /** Nepal has no daylight saving; Asia/Kathmandu is permanently UTC+05:45. */
 export const NPT_OFFSET_MINUTES = 5 * 60 + 45;
@@ -140,6 +147,30 @@ export const PAYMENT_STATUS_TONES: Record<PaymentStatus, string> = {
   FAILED: 'red',
   EXPIRED: 'gray',
   CANCELLED: 'gray',
+};
+
+/** Matches the backend REFUND_CUTOFF_HOURS default. */
+export const REFUND_CUTOFF_HOURS = 24;
+
+export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {
+  NONE: 'No refund',
+  PENDING: 'Refund pending',
+  NOT_ELIGIBLE: 'Not eligible',
+  REFUNDED: 'Refunded',
+};
+
+export const REFUND_STATUS_TONES: Record<RefundStatus, string> = {
+  NONE: 'gray',
+  PENDING: 'amber',
+  NOT_ELIGIBLE: 'gray',
+  REFUNDED: 'green',
+};
+
+export const REFUND_QUEUE_FILTER_LABELS: Record<RefundStatusFilter, string> = {
+  PENDING: 'Pending refunds',
+  REFUNDED: 'Refunded',
+  NOT_ELIGIBLE: 'Not eligible',
+  ALL: 'All',
 };
 
 export const PROVIDER_LABELS: Record<PaymentProvider, string> = {

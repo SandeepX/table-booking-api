@@ -41,6 +41,14 @@ export function Layout() {
                 {isStaff ? 'Bookings' : 'My bookings'}
               </NavLink>
             )}
+            {isStaff && (
+              <NavLink
+                to="/refunds"
+                className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
+              >
+                Refunds
+              </NavLink>
+            )}
             {isAdmin && (
               <NavLink
                 to="/admin/tables"

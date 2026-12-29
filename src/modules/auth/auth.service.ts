@@ -1,13 +1,19 @@
+import { createHash, randomBytes } from 'node:crypto';
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import argon2 from 'argon2';
-import { Role } from '../../generated/prisma/client';
+import { AuthTokenType, Role } from '../../generated/prisma/client';
 import { isUniqueConstraintError } from '../../common/utils/database-errors';
+import { NotificationsService } from '../notifications/notifications.service';
 import { toPublicUser, UsersRepository } from '../users/users.repository';
+import { AuthTokensRepository } from './auth-tokens.repository';
 import { AuthResponseDto, AuthUserDto } from './dto/auth-response.dto';
 import { GoogleLoginDto } from './dto/google-login.dto';
 import { LoginDto } from './dto/login.dto';
@@ -23,13 +29,25 @@ import { TokenService } from './token.service';
 const DUMMY_PASSWORD_HASH =
   '$argon2id$v=19$m=65536,t=3,p=4$/j29EkKhLP4i4vZqz4GOnw$AYw8JcChtcU37/NNaOIsAr5fyqiMP8E+rInmjF/1Pmg';
 
+const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
+const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
+
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+  private readonly enforceEmailVerification: boolean;
+
   constructor(
     private readonly users: UsersRepository,
     private readonly tokens: TokenService,
     private readonly googleOAuth: GoogleOAuthService,
-  ) {}
+    private readonly authTokens: AuthTokensRepository,
+    private readonly notifications: NotificationsService,
+    config: ConfigService,
+  ) {
+    this.enforceEmailVerification =
+      config.get<boolean>('ENFORCE_EMAIL_VERIFICATION', false);
+  }
 
   async register(dto: RegisterDto): Promise<AuthResponseDto> {
     const email = dto.email.trim().toLowerCase();
@@ -62,6 +80,8 @@ export class AuthService {
       throw error;
     }
 
+    await this.sendVerificationEmail(user.id, user.email, user.name);
+
     const tokens = await this.tokens.issueTokens(user);
     return { user: toPublicUser(user), ...tokens };
   }
@@ -85,6 +105,11 @@ export class AuthService {
     if (!user.isActive) {
       throw new ForbiddenException('Account is inactive', {
         errorCode: 'ACCOUNT_INACTIVE',
+      });
+    }
+    if (this.enforceEmailVerification && !user.emailVerifiedAt) {
+      throw new ForbiddenException('Please verify your email address first', {
+        errorCode: 'EMAIL_NOT_VERIFIED',
       });
     }
 
@@ -143,11 +168,13 @@ export class AuthService {
         }
       } else {
         try {
+          // Google has already verified this email address.
           user = await this.users.create({
             email: profile.email,
             name: profile.name,
             googleId: profile.googleId,
             role: Role.CUSTOMER,
+            emailVerifiedAt: new Date(),
           });
         } catch (error) {
           if (!isUniqueConstraintError(error)) throw error;
@@ -179,8 +206,104 @@ export class AuthService {
       });
     }
 
+    if (!user.emailVerifiedAt) {
+      await this.users.markEmailVerified(user.id, new Date());
+    }
+
     const tokens = await this.tokens.issueTokens(user);
     return { user: toPublicUser(user), ...tokens };
+  }
+
+  /** Sends a password reset link. Always succeeds to avoid email enumeration. */
+  async forgotPassword(email: string): Promise<{ message: string }> {
+    const normalized = email.trim().toLowerCase();
+    const user = await this.users.findByEmail(normalized);
+    if (user && user.isActive) {
+      await this.issueAuthToken(
+        user.id,
+        user.email,
+        user.name,
+        AuthTokenType.PASSWORD_RESET,
+        PASSWORD_RESET_TTL_MS,
+        (to, name, token) =>
+          this.notifications.enqueuePasswordReset(to, name, token),
+      );
+    }
+    return {
+      message:
+        'If that email is registered, a password reset link has been sent.',
+    };
+  }
+
+  /** Sets a new password from a valid, unused reset token. */
+  async resetPassword(
+    token: string,
+    password: string,
+  ): Promise<{ message: string }> {
+    const now = new Date();
+    const stored = await this.authTokens.findValid(
+      this.hashToken(token),
+      AuthTokenType.PASSWORD_RESET,
+      now,
+    );
+    if (!stored || !stored.user.isActive) {
+      throw new BadRequestException('Invalid or expired reset token', {
+        errorCode: 'INVALID_RESET_TOKEN',
+      });
+    }
+    const consumed = await this.authTokens.consume(stored.id, now);
+    if (!consumed) {
+      throw new BadRequestException('Invalid or expired reset token', {
+        errorCode: 'INVALID_RESET_TOKEN',
+      });
+    }
+
+    const passwordHash = await argon2.hash(password, {
+      type: argon2.argon2id,
+    });
+    await this.users.updatePasswordHash(stored.userId, passwordHash);
+    await this.authTokens.invalidateActive(
+      stored.userId,
+      AuthTokenType.PASSWORD_RESET,
+      now,
+    );
+    return { message: 'Password has been reset. Please sign in again.' };
+  }
+
+  /** Confirms an email address from a valid, unused verification token. */
+  async verifyEmail(token: string): Promise<{ message: string }> {
+    const now = new Date();
+    const stored = await this.authTokens.findValid(
+      this.hashToken(token),
+      AuthTokenType.EMAIL_VERIFICATION,
+      now,
+    );
+    if (!stored) {
+      throw new BadRequestException('Invalid or expired verification token', {
+        errorCode: 'INVALID_VERIFICATION_TOKEN',
+      });
+    }
+    const consumed = await this.authTokens.consume(stored.id, now);
+    if (!consumed) {
+      throw new BadRequestException('Invalid or expired verification token', {
+        errorCode: 'INVALID_VERIFICATION_TOKEN',
+      });
+    }
+    await this.users.markEmailVerified(stored.userId, now);
+    return { message: 'Email address verified.' };
+  }
+
+  /** Sends a fresh verification link. Always succeeds to avoid enumeration. */
+  async resendVerification(email: string): Promise<{ message: string }> {
+    const normalized = email.trim().toLowerCase();
+    const user = await this.users.findByEmail(normalized);
+    if (user && user.isActive && !user.emailVerifiedAt) {
+      await this.sendVerificationEmail(user.id, user.email, user.name);
+    }
+    return {
+      message:
+        'If that email needs verification, a new verification link has been sent.',
+    };
   }
 
   async getMe(userId: string): Promise<AuthUserDto> {
@@ -196,5 +319,55 @@ export class AuthService {
       });
     }
     return user;
+  }
+
+  private async sendVerificationEmail(
+    userId: string,
+    email: string,
+    name: string,
+  ): Promise<void> {
+    await this.issueAuthToken(
+      userId,
+      email,
+      name,
+      AuthTokenType.EMAIL_VERIFICATION,
+      EMAIL_VERIFICATION_TTL_MS,
+      (to, recipientName, token) =>
+        this.notifications.enqueueEmailVerification(to, recipientName, token),
+    );
+  }
+
+  private async issueAuthToken(
+    userId: string,
+    email: string,
+    name: string,
+    type: AuthTokenType,
+    ttlMs: number,
+    enqueue: (to: string, name: string, token: string) => Promise<void>,
+  ): Promise<void> {
+    const now = new Date();
+    await this.authTokens.invalidateActive(userId, type, now);
+    const rawToken = randomBytes(32).toString('base64url');
+    await this.authTokens.create({
+      type,
+      tokenHash: this.hashToken(rawToken),
+      userId,
+      expiresAt: new Date(now.getTime() + ttlMs),
+    });
+    try {
+      await enqueue(email, name, rawToken);
+    } catch (error) {
+      // Email delivery is queued; a queue failure must not fail registration
+      // or leak whether an account exists.
+      this.logger.error(
+        `Failed to enqueue ${type} email: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
+  }
+
+  private hashToken(rawToken: string): string {
+    return createHash('sha256').update(rawToken).digest('hex');
   }
 }

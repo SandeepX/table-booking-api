@@ -15,12 +15,14 @@ import {
 import { Modal } from '../components/Modal';
 import { Pagination } from '../components/Pagination';
 import { PayBookingModal } from '../components/PayBookingModal';
-import { BookingStatusBadge } from '../components/StatusBadge';
+import { BookingStatusBadge, RefundStatusBadge } from '../components/StatusBadge';
 import {
   BOOKING_STATUS_LABELS,
   formatDateTimeRangeNpt,
   formatNpr,
+  formatNprShort,
   formatShortDayNpt,
+  REFUND_CUTOFF_HOURS,
 } from '../utils/format';
 
 const STATUS_FILTERS: BookingStatus[] = [
@@ -137,12 +139,19 @@ export function BookingsPage() {
     setCancelError(null);
     try {
       const trimmed = cancelReason.trim();
-      await api.post<Booking>(
+      const response = await api.post<Booking>(
         `/bookings/${cancellingBooking.id}/cancel`,
         trimmed ? { reason: trimmed } : {},
       );
+      const pendingRefund = response.payments.some(
+        (payment) => payment.refundStatus === 'PENDING',
+      );
       setNotice(
-        `Booking for table ${cancellingBooking.table.name} was cancelled.`,
+        `Booking for table ${cancellingBooking.table.name} was cancelled.${
+          pendingRefund
+            ? ' A full deposit refund is queued for staff processing.'
+            : ''
+        }`,
       );
       setCancellingBooking(null);
       setActionError(null);
@@ -188,6 +197,12 @@ export function BookingsPage() {
     }
     return new Date(booking.startsAt).getTime() > Date.now();
   };
+
+  const refundEligible = (booking: Booking): boolean =>
+    booking.status === 'CONFIRMED' &&
+    booking.payments.some((payment) => payment.status === 'COMPLETED') &&
+    new Date(booking.startsAt).getTime() - Date.now() >=
+      REFUND_CUTOFF_HOURS * 60 * 60 * 1000;
 
   const total = bookings?.meta.total ?? 0;
 
@@ -331,6 +346,10 @@ export function BookingsPage() {
         <div className={`bookings-list${loading ? ' is-refreshing' : ''}`}>
           {bookings.data.map((booking) => {
             const date = formatShortDayNpt(booking.startsAt);
+            const refundPayment = booking.payments.find(
+              (payment) => payment.refundStatus !== 'NONE',
+            );
+            const started = new Date(booking.startsAt).getTime() <= Date.now();
             const showCancel =
               isStaff
                 ? booking.status === 'PENDING_PAYMENT' || booking.status === 'CONFIRMED'
@@ -396,6 +415,22 @@ export function BookingsPage() {
                       {booking.cancellationReason}
                     </p>
                   )}
+                  {refundPayment && (
+                    <p className="booking-notes booking-notes--refund">
+                      <RefundStatusBadge status={refundPayment.refundStatus} />
+                      {refundPayment.refundAmountPaisa !== null &&
+                        refundPayment.refundAmountPaisa > 0 && (
+                          <span className="refund-amount">
+                            {formatNprShort(refundPayment.refundAmountPaisa)}
+                          </span>
+                        )}
+                      {refundPayment.refundReference && (
+                        <span className="cell-sub">
+                          Ref: {refundPayment.refundReference}
+                        </span>
+                      )}
+                    </p>
+                  )}
                   {booking.status === 'COMPLETED' && booking.completedAt && (
                     <p className="booking-notes booking-notes--done">
                       <CheckIcon size={14} /> Visit completed
@@ -413,7 +448,7 @@ export function BookingsPage() {
                       Pay deposit
                     </button>
                   )}
-                  {isStaff && booking.status === 'CONFIRMED' && (
+                  {isStaff && booking.status === 'CONFIRMED' && started && (
                     <>
                       <button
                         type="button"
@@ -436,6 +471,11 @@ export function BookingsPage() {
                         No-show
                       </button>
                     </>
+                  )}
+                  {isStaff && booking.status === 'CONFIRMED' && !started && (
+                    <span className="booking-confirm-note">
+                      Status actions unlock once the reservation starts.
+                    </span>
                   )}
                   {showCancel && (
                     <button
@@ -511,8 +551,12 @@ export function BookingsPage() {
             {cancellingBooking.status === 'PENDING_PAYMENT'
               ? ' and any pending gateway checkout is invalidated.'
               : '.'}
-            {cancellingBooking.status === 'CONFIRMED' &&
-              ' Deposits already paid are not automatically refunded.'}
+            {refundEligible(cancellingBooking)
+              ? ` Your paid deposit of ${formatNpr(
+                  cancellingBooking.depositAmountPaisa,
+                )} qualifies for a full refund under the ${REFUND_CUTOFF_HOURS}-hour cancellation policy; staff will process it manually after cancellation.`
+              : cancellingBooking.status === 'CONFIRMED' &&
+                ` Cancellations within ${REFUND_CUTOFF_HOURS} hours of the reservation are not eligible for a deposit refund.`}
           </p>
           {cancelError && <Alert variant="error">{cancelError}</Alert>}
           <label className="field">

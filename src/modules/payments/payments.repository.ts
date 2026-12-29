@@ -6,7 +6,10 @@ import {
   PaymentProvider,
   PaymentStatus,
   Prisma,
+  RefundStatus,
 } from '../../generated/prisma/client';
+import { PaginationParams } from '../../common/dto/pagination-query.dto';
+import { RefundStatusFilter } from './dto/refund-query.dto';
 
 export const PAYMENT_INCLUDE = {
   booking: {
@@ -27,16 +30,38 @@ export type PaymentWithBooking = Prisma.PaymentGetPayload<{
   include: typeof PAYMENT_INCLUDE;
 }>;
 
+export const REFUND_QUEUE_INCLUDE = {
+  booking: {
+    select: {
+      id: true,
+      status: true,
+      startsAt: true,
+      cancelledAt: true,
+      cancellationReason: true,
+      customer: { select: { id: true, name: true, email: true, phone: true } },
+      table: { select: { id: true, name: true } },
+    },
+  },
+  refundedBy: { select: { id: true, name: true } },
+} satisfies Prisma.PaymentInclude;
+
+export type RefundQueueItem = Prisma.PaymentGetPayload<{
+  include: typeof REFUND_QUEUE_INCLUDE;
+}>;
+
 export interface BookingForPayment {
   id: string;
-  customerId: string;
+  customerId: string | null;
+  guestName: string | null;
+  guestEmail: string | null;
+  guestPhone: string | null;
   status: BookingStatus;
   paymentDueAt: Date | null;
   tableId: string;
   startsAt: Date;
   endsAt: Date;
   depositAmountPaisa: number;
-  customer: { id: string; name: string; email: string; phone: string | null };
+  customer: { id: string; name: string; email: string; phone: string | null } | null;
   table: { id: string; name: string };
 }
 
@@ -81,6 +106,9 @@ export class PaymentsRepository {
       select: {
         id: true,
         customerId: true,
+        guestName: true,
+        guestEmail: true,
+        guestPhone: true,
         status: true,
         paymentDueAt: true,
         tableId: true,
@@ -355,5 +383,57 @@ export class PaymentsRepository {
       throw new Error(`Payment ${paymentId} disappeared during completion`);
     }
     return { kind: 'booking_not_confirmable', payment, reason };
+  }
+
+  /** Staff refund queue: payments with an explicit refund decision. */
+  async listRefunds(
+    status: RefundStatusFilter,
+    pagination: PaginationParams,
+  ): Promise<{ data: RefundQueueItem[]; total: number }> {
+    const where: Prisma.PaymentWhereInput =
+      status === 'ALL'
+        ? { refundStatus: { not: RefundStatus.NONE } }
+        : { refundStatus: status as RefundStatus };
+
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.payment.findMany({
+        where,
+        include: REFUND_QUEUE_INCLUDE,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: pagination.skip,
+        take: pagination.take,
+      }),
+      this.prisma.payment.count({ where }),
+    ]);
+    return { data, total };
+  }
+
+  /**
+   * Atomically marks an eligible PENDING refund as manually refunded at the
+   * payment gateway. Returns null when the row is missing or no longer
+   * pending (idempotent guard against duplicate staff actions).
+   */
+  async completeRefund(
+    id: string,
+    actorId: string,
+    now: Date,
+    reference: string | null,
+    note: string | null,
+  ): Promise<RefundQueueItem | null> {
+    const updated = await this.prisma.payment.updateMany({
+      where: { id, refundStatus: RefundStatus.PENDING },
+      data: {
+        refundStatus: RefundStatus.REFUNDED,
+        refundedAt: now,
+        refundedById: actorId,
+        refundReference: reference,
+        refundNote: note,
+      },
+    });
+    if (updated.count === 0) return null;
+    return this.prisma.payment.findUniqueOrThrow({
+      where: { id },
+      include: REFUND_QUEUE_INCLUDE,
+    });
   }
 }

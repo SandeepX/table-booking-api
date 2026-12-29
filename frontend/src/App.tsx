@@ -7,6 +7,7 @@ import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { PaymentResultPage } from './pages/PaymentResultPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { RefundsPage } from './pages/RefundsPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { TablesAdminPage } from './pages/TablesAdminPage';
 import { UsersAdminPage } from './pages/UsersAdminPage';
@@ -52,6 +53,14 @@ export default function App() {
                 <RequireAuth>
                   <ProfilePage />
                 </RequireAuth>
+              }
+            />
+            <Route
+              path="/refunds"
+              element={
+                <RequireRole roles={['STAFF', 'ADMIN']}>
+                  <RefundsPage />
+                </RequireRole>
               }
             />
             <Route

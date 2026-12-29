@@ -7,6 +7,7 @@ import { createTestApp, resetDatabase } from './helpers/test-app';
 
 const HOUR = 60 * 60 * 1000;
 const MINUTE = 60 * 1000;
+const DAY = 24 * HOUR;
 
 describe('Tables (e2e)', () => {
   let app: INestApplication;
@@ -414,6 +415,55 @@ describe('Tables (e2e)', () => {
       .set('Authorization', `Bearer ${customer.accessToken}`)
       .send({ capacity: 4 })
       .expect(403);
+  });
+
+  it('PATCH /tables/:id rejects lowering capacity below an upcoming blocking booking', async () => {
+    const admin = await createAdmin();
+    const customer = await register();
+    const table = await createTable(admin.auth, { name: 'T1', capacity: 6 });
+    const startsAt = new Date(Date.now() + DAY);
+    const booking = await prisma.booking.create({
+      data: {
+        tableId: table.id,
+        customerId: customer.user.id,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 2 * HOUR),
+        partySize: 5,
+        status: BookingStatus.CONFIRMED,
+        depositAmountPaisa: 250_000,
+      },
+    });
+
+    const blocked = await api()
+      .patch(`/api/v1/tables/${table.id}`)
+      .set('Authorization', admin.auth)
+      .send({ capacity: 4 })
+      .expect(409);
+    expect(blocked.body.code).toBe('TABLE_CAPACITY_CONFLICT');
+
+    const unchanged = await prisma.table.findUniqueOrThrow({
+      where: { id: table.id },
+    });
+    expect(unchanged.capacity).toBe(6);
+
+    // Other fields can still be edited without triggering the capacity check.
+    await api()
+      .patch(`/api/v1/tables/${table.id}`)
+      .set('Authorization', admin.auth)
+      .send({ area: 'Terrace' })
+      .expect(200);
+
+    // Cancelling the booking releases the capacity constraint.
+    await prisma.booking.update({
+      where: { id: booking.id },
+      data: { status: BookingStatus.CANCELLED },
+    });
+    const shrunk = await api()
+      .patch(`/api/v1/tables/${table.id}`)
+      .set('Authorization', admin.auth)
+      .send({ capacity: 4 })
+      .expect(200);
+    expect(shrunk.body.capacity).toBe(4);
   });
 
   it('DELETE /tables/:id soft-deletes idempotently and hides the table from customers/availability', async () => {

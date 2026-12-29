@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -12,7 +13,10 @@ import {
   PaginatedResult,
 } from '../../common/dto/pagination-query.dto';
 import { isExclusionConstraintError } from '../../common/utils/database-errors';
-import { BookingStatus, Role } from '../../generated/prisma/client';
+import { BookingSource, BookingStatus, Role } from '../../generated/prisma/client';
+import { NotificationsService } from '../notifications/notifications.service';
+import { ScheduleService } from '../schedule/schedule.service';
+import { UsersRepository } from '../users/users.repository';
 import { TablesRepository } from '../tables/tables.repository';
 import {
   BookingWithRelations,
@@ -20,21 +24,30 @@ import {
 } from './bookings.repository';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
+import { CreateManualBookingDto } from './dto/create-manual-booking.dto';
 import { ListBookingsQueryDto } from './dto/list-bookings-query.dto';
+import { MarkArrivalDto } from './dto/mark-arrival.dto';
+import { RescheduleBookingDto } from './dto/reschedule-booking.dto';
 import { UpdateBookingStatusDto } from './dto/update-booking-status.dto';
+import { DayViewResponseDto, DayWindowDto } from './dto/day-view.dto';
 
 const MIN_BOOKING_MINUTES = 30;
 
 @Injectable()
 export class BookingsService {
+  private readonly logger = new Logger(BookingsService.name);
   private readonly depositPerSeatPaisa: number;
   private readonly holdMinutes: number;
   private readonly maxDurationMinutes: number;
   private readonly maxAdvanceDays: number;
+  private readonly refundCutoffHours: number;
 
   constructor(
     private readonly bookings: BookingsRepository,
     private readonly tables: TablesRepository,
+    private readonly schedule: ScheduleService,
+    private readonly notifications: NotificationsService,
+    private readonly users: UsersRepository,
     config: ConfigService,
   ) {
     this.depositPerSeatPaisa = config.get<number>(
@@ -47,12 +60,14 @@ export class BookingsService {
       240,
     );
     this.maxAdvanceDays = config.get<number>('MAX_ADVANCE_BOOKING_DAYS', 60);
+    this.refundCutoffHours = config.get<number>('REFUND_CUTOFF_HOURS', 24);
   }
 
   /**
    * Creates a PENDING_PAYMENT booking for the authenticated user:
    * - deposit and paymentDueAt are computed server-side (never trusted from client)
    * - the table must exist, be active and fit the party
+   * - the slot must be within opening hours and not on a closed holiday
    * - overlapping PENDING_PAYMENT/CONFIRMED bookings are rejected by the DB
    *   exclusion constraint (booking_no_overlap) -> 409 BOOKING_CONFLICT
    * - expired holds on the table are swept first in the same transaction
@@ -65,35 +80,24 @@ export class BookingsService {
     const endsAt = new Date(dto.endsAt);
     const now = new Date();
     this.assertBookingWindow(startsAt, endsAt, now);
-
-    const table = await this.tables.findById(dto.tableId);
-    if (!table) {
-      throw new NotFoundException('Table not found', {
-        errorCode: 'TABLE_NOT_FOUND',
-      });
-    }
-    if (!table.isActive) {
-      throw new ConflictException('Table is not available for booking', {
-        errorCode: 'TABLE_INACTIVE',
-      });
-    }
-    if (dto.partySize > table.capacity) {
-      throw new BadRequestException(
-        `partySize exceeds table capacity (${table.capacity})`,
-        { errorCode: 'PARTY_TOO_LARGE' },
-      );
-    }
+    await this.schedule.assertOpenForBooking(startsAt, endsAt);
+    await this.assertTableFits(dto.tableId, dto.partySize);
 
     const depositAmountPaisa = dto.partySize * this.depositPerSeatPaisa;
     const paymentDueAt = new Date(now.getTime() + this.holdMinutes * 60_000);
 
     try {
-      return await this.bookings.createWithHoldExpiry({
+      return await this.bookings.createBooking({
         customerId: actor.id,
+        source: BookingSource.ONLINE,
+        guestName: null,
+        guestPhone: null,
+        guestEmail: null,
         tableId: dto.tableId,
         startsAt,
         endsAt,
         partySize: dto.partySize,
+        status: BookingStatus.PENDING_PAYMENT,
         depositAmountPaisa,
         paymentDueAt,
         notes: dto.notes ?? null,
@@ -108,6 +112,212 @@ export class BookingsService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Creates a CONFIRMED walk-in or phone booking for a guest without an
+   * account and without an online deposit (staff/admin only).
+   */
+  async createManual(
+    dto: CreateManualBookingDto,
+  ): Promise<BookingWithRelations> {
+    const startsAt = new Date(dto.startsAt);
+    const endsAt = new Date(dto.endsAt);
+    const now = new Date();
+    this.assertBookingWindow(startsAt, endsAt, now);
+    await this.schedule.assertOpenForBooking(startsAt, endsAt);
+    await this.assertTableFits(dto.tableId, dto.partySize);
+
+    if (dto.customerId) {
+      const customer = await this.users.findById(dto.customerId);
+      if (!customer || !customer.isActive) {
+        throw new NotFoundException('Customer not found', {
+          errorCode: 'USER_NOT_FOUND',
+        });
+      }
+    }
+
+    let booking: BookingWithRelations;
+    try {
+      booking = await this.bookings.createBooking({
+        customerId: dto.customerId ?? null,
+        source:
+          dto.source === 'WALK_IN' ? BookingSource.WALK_IN : BookingSource.PHONE,
+        guestName: dto.guestName,
+        guestPhone: dto.guestPhone ?? null,
+        guestEmail: dto.guestEmail ?? null,
+        tableId: dto.tableId,
+        startsAt,
+        endsAt,
+        partySize: dto.partySize,
+        status: BookingStatus.CONFIRMED,
+        depositAmountPaisa: 0,
+        paymentDueAt: null,
+        notes: dto.notes ?? null,
+        now,
+      });
+    } catch (error) {
+      if (isExclusionConstraintError(error)) {
+        throw new ConflictException(
+          'The selected table is not available for that time slot',
+          { errorCode: 'BOOKING_CONFLICT' },
+        );
+      }
+      throw error;
+    }
+
+    await this.safeEnqueue(async () => {
+      await this.notifications.enqueueBookingConfirmation(booking.id);
+      await this.notifications.enqueueBookingReminder(
+        booking.id,
+        booking.startsAt,
+      );
+    });
+    return booking;
+  }
+
+  /** Changes time, table, party size and/or notes without cancelling. */
+  async reschedule(
+    id: string,
+    dto: RescheduleBookingDto,
+    actor: AuthenticatedUser,
+  ): Promise<BookingWithRelations> {
+    const now = new Date();
+    await this.bookings.sweepExpiredHolds(now);
+
+    const booking = await this.bookings.findByIdWithRelations(id);
+    if (
+      !booking ||
+      (actor.role === Role.CUSTOMER && booking.customerId !== actor.id)
+    ) {
+      throw new NotFoundException('Booking not found', {
+        errorCode: 'BOOKING_NOT_FOUND',
+      });
+    }
+    if (
+      booking.status !== BookingStatus.PENDING_PAYMENT &&
+      booking.status !== BookingStatus.CONFIRMED
+    ) {
+      throw new ConflictException(
+        `Bookings in status ${booking.status} cannot be rescheduled`,
+        { errorCode: 'BOOKING_NOT_RESCHEDULABLE' },
+      );
+    }
+    if (booking.startsAt.getTime() <= now.getTime()) {
+      throw new ConflictException(
+        'This booking has already started and can no longer be rescheduled',
+        { errorCode: 'BOOKING_ALREADY_STARTED' },
+      );
+    }
+
+    const originalDurationMs = booking.endsAt.getTime() - booking.startsAt.getTime();
+    const startsAt = dto.startsAt ? new Date(dto.startsAt) : booking.startsAt;
+    const endsAt = dto.endsAt
+      ? new Date(dto.endsAt)
+      : dto.startsAt
+        ? new Date(startsAt.getTime() + originalDurationMs)
+        : booking.endsAt;
+    const tableId = dto.tableId ?? booking.tableId;
+    const partySize = dto.partySize ?? booking.partySize;
+    const notes = dto.notes !== undefined ? dto.notes : booking.notes;
+
+    const unchanged =
+      tableId === booking.tableId &&
+      startsAt.getTime() === booking.startsAt.getTime() &&
+      endsAt.getTime() === booking.endsAt.getTime() &&
+      partySize === booking.partySize &&
+      notes === booking.notes;
+    if (unchanged) return booking;
+
+    this.assertBookingWindow(startsAt, endsAt, now);
+    await this.schedule.assertOpenForBooking(startsAt, endsAt);
+    await this.assertTableFits(tableId, partySize);
+
+    // Unpaid holds recompute their deposit; confirmed paid bookings keep their
+    // original recorded deposit so payment/refund amounts stay consistent.
+    const depositChanged =
+      booking.status === BookingStatus.PENDING_PAYMENT &&
+      partySize !== booking.partySize;
+    const depositAmountPaisa = depositChanged
+      ? partySize * this.depositPerSeatPaisa
+      : booking.depositAmountPaisa;
+
+    let updated: BookingWithRelations | null;
+    try {
+      updated = await this.bookings.reschedule({
+        id,
+        tableId,
+        startsAt,
+        endsAt,
+        partySize,
+        depositAmountPaisa,
+        notes,
+        cancelInitiatedPayments: depositChanged,
+        now,
+      });
+    } catch (error) {
+      if (isExclusionConstraintError(error)) {
+        throw new ConflictException(
+          'The selected table is not available for that time slot',
+          { errorCode: 'BOOKING_CONFLICT' },
+        );
+      }
+      throw error;
+    }
+    if (!updated) {
+      throw new ConflictException(
+        'Booking could not be rescheduled in its current state',
+        { errorCode: 'BOOKING_NOT_RESCHEDULABLE' },
+      );
+    }
+
+    if (updated.status === BookingStatus.CONFIRMED) {
+      await this.safeEnqueue(async () => {
+        await this.notifications.enqueueBookingReschedule(id);
+        await this.notifications.enqueueBookingReminder(id, updated!.startsAt);
+      });
+    }
+    return updated;
+  }
+
+  /**
+   * Staff day timeline: operating window for the NPT date plus each active
+   * table with its bookings for that day (including check-in/seated state).
+   */
+  async dayView(date: string): Promise<DayViewResponseDto> {
+    const parsed = new Date(`${date}T00:00:00.000Z`);
+    if (
+      Number.isNaN(parsed.getTime()) ||
+      parsed.toISOString().slice(0, 10) !== date
+    ) {
+      throw new BadRequestException('date must be a real calendar date', {
+        errorCode: 'INVALID_DATE',
+      });
+    }
+    await this.bookings.sweepExpiredHolds(new Date());
+    const [window, tables, dayBookings] = await Promise.all([
+      this.schedule.getDayWindow(date),
+      this.tables.listActive(),
+      this.bookings.listForDay(date),
+    ]);
+    const byTable = new Map<string, BookingWithRelations[]>();
+    for (const booking of dayBookings) {
+      const list = byTable.get(booking.tableId) ?? [];
+      list.push(booking);
+      byTable.set(booking.tableId, list);
+    }
+    return {
+      date,
+      timezone: 'Asia/Kathmandu',
+      window: window as DayWindowDto,
+      tables: tables.map((table) => ({
+        id: table.id,
+        name: table.name,
+        capacity: table.capacity,
+        area: table.area,
+        bookings: byTable.get(table.id) ?? [],
+      })),
+    };
   }
 
   async list(
@@ -135,6 +345,8 @@ export class BookingsService {
       customerId,
       tableId: query.tableId,
       status: query.status,
+      source: query.source,
+      date: query.date,
       from,
       to,
     });
@@ -202,11 +414,13 @@ export class BookingsService {
       );
     }
 
+    const wasConfirmed = booking.status === BookingStatus.CONFIRMED;
     const cancelled = await this.bookings.cancelBooking(
       id,
       actor.id,
       dto?.reason ?? null,
       now,
+      this.refundCutoffHours,
     );
     if (!cancelled) {
       const latest = await this.bookings.findByIdWithRelations(id);
@@ -216,10 +430,15 @@ export class BookingsService {
         { errorCode: 'BOOKING_NOT_CANCELLABLE' },
       );
     }
+    if (wasConfirmed) {
+      await this.safeEnqueue(() =>
+        this.notifications.enqueueBookingCancellation(id),
+      );
+    }
     return cancelled;
   }
 
-  /** Staff/admin terminal transitions for a CONFIRMED booking. */
+  /** Staff/admin terminal transitions for a started CONFIRMED booking. */
   async updateStatus(
     id: string,
     dto: UpdateBookingStatusDto,
@@ -240,12 +459,76 @@ export class BookingsService {
         { errorCode: 'INVALID_STATUS_TRANSITION' },
       );
     }
+    if (booking.startsAt.getTime() > now.getTime()) {
+      throw new ConflictException(
+        'Cannot mark a booking as completed or no-show before it starts',
+        { errorCode: 'BOOKING_NOT_STARTED' },
+      );
+    }
 
-    return this.bookings.updateStatus(
+    const updated = await this.bookings.updateStatus(
       id,
       dto.status as BookingStatus,
       dto.status === 'COMPLETED' ? now : null,
+      now,
     );
+    if (!updated) {
+      // Lost a race with a cancellation or a different status transition.
+      const latest = await this.bookings.findByIdWithRelations(id);
+      if (latest?.status === dto.status) return latest;
+      throw new ConflictException(
+        `Cannot transition booking from ${latest?.status ?? 'unknown'} to ${dto.status}`,
+        { errorCode: 'INVALID_STATUS_TRANSITION' },
+      );
+    }
+    await this.safeEnqueue(() =>
+      this.notifications.cancelBookingReminder(id),
+    );
+    return updated;
+  }
+
+  /** Staff/admin arrival tracking: checked in, then seated. */
+  async markArrival(
+    id: string,
+    dto: MarkArrivalDto,
+  ): Promise<BookingWithRelations> {
+    const updated = await this.bookings.markArrival(id, dto.state, new Date());
+    if (!updated) {
+      const latest = await this.bookings.findByIdWithRelations(id);
+      if (!latest) {
+        throw new NotFoundException('Booking not found', {
+          errorCode: 'BOOKING_NOT_FOUND',
+        });
+      }
+      throw new ConflictException(
+        `Cannot check in a booking in status ${latest.status}`,
+        { errorCode: 'INVALID_STATUS_TRANSITION' },
+      );
+    }
+    return updated;
+  }
+
+  private async assertTableFits(
+    tableId: string,
+    partySize: number,
+  ): Promise<void> {
+    const table = await this.tables.findById(tableId);
+    if (!table) {
+      throw new NotFoundException('Table not found', {
+        errorCode: 'TABLE_NOT_FOUND',
+      });
+    }
+    if (!table.isActive) {
+      throw new ConflictException('Table is not available for booking', {
+        errorCode: 'TABLE_INACTIVE',
+      });
+    }
+    if (partySize > table.capacity) {
+      throw new BadRequestException(
+        `partySize exceeds table capacity (${table.capacity})`,
+        { errorCode: 'PARTY_TOO_LARGE' },
+      );
+    }
   }
 
   private assertBookingWindow(startsAt: Date, endsAt: Date, now: Date): void {
@@ -282,6 +565,19 @@ export class BookingsService {
       throw new BadRequestException(
         `startsAt cannot be more than ${this.maxAdvanceDays} days in the future`,
         { errorCode: 'BOOKING_TOO_FAR_IN_ADVANCE' },
+      );
+    }
+  }
+
+  /** Notification failures must never roll back a committed booking change. */
+  private async safeEnqueue(action: () => Promise<void>): Promise<void> {
+    try {
+      await action();
+    } catch (error) {
+      this.logger.error(
+        `Failed to enqueue booking notification: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
       );
     }
   }

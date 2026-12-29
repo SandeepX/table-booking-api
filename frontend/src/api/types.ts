@@ -17,6 +17,10 @@ export type PaymentStatus =
   | 'EXPIRED'
   | 'CANCELLED';
 
+export type RefundStatus = 'NONE' | 'PENDING' | 'NOT_ELIGIBLE' | 'REFUNDED';
+
+export type RefundStatusFilter = 'PENDING' | 'REFUNDED' | 'NOT_ELIGIBLE' | 'ALL';
+
 export interface User {
   id: string;
   email: string;
@@ -88,6 +92,21 @@ export interface Booking {
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  payments: BookingPaymentSummary[];
+}
+
+export interface BookingPaymentSummary {
+  id: string;
+  provider: PaymentProvider;
+  status: PaymentStatus;
+  amountPaisa: number;
+  refundStatus: RefundStatus;
+  refundAmountPaisa: number | null;
+  refundReference: string | null;
+  refundNote: string | null;
+  refundedAt: string | null;
+  createdAt: string;
+  verifiedAt: string | null;
 }
 
 export interface PaymentBookingSummary {
@@ -113,9 +132,39 @@ export interface Payment {
   expiresAt: string | null;
   failureReason: string | null;
   verifiedAt: string | null;
+  refundStatus: RefundStatus;
+  refundAmountPaisa: number | null;
+  refundReference: string | null;
+  refundNote: string | null;
+  refundedAt: string | null;
   createdAt: string;
   updatedAt: string;
   booking: PaymentBookingSummary;
+}
+
+export interface RefundQueueItem {
+  id: string;
+  bookingId: string;
+  provider: PaymentProvider;
+  status: PaymentStatus;
+  amountPaisa: number;
+  providerTransactionId: string | null;
+  refundStatus: RefundStatus;
+  refundAmountPaisa: number | null;
+  refundReference: string | null;
+  refundNote: string | null;
+  refundedAt: string | null;
+  refundedBy: { id: string; name: string } | null;
+  createdAt: string;
+  booking: {
+    id: string;
+    status: BookingStatus;
+    startsAt: string;
+    cancelledAt: string | null;
+    cancellationReason: string | null;
+    customer: { id: string; name: string; email: string; phone: string | null };
+    table: { id: string; name: string };
+  };
 }
 
 export interface PaymentNextAction {

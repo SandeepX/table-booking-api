@@ -1,29 +1,51 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  BOOKING_INCLUDE,
+  BookingWithRelations,
+} from '../../common/prisma/booking-include';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import {
+  BookingSource,
   BookingStatus,
   PaymentStatus,
   Prisma,
+  RefundStatus,
 } from '../../generated/prisma/client';
 
-export const BOOKING_INCLUDE = {
-  table: { select: { id: true, name: true, capacity: true, area: true } },
-  customer: { select: { id: true, name: true, email: true } },
-} satisfies Prisma.BookingInclude;
-
-export type BookingWithRelations = Prisma.BookingGetPayload<{
-  include: typeof BOOKING_INCLUDE;
-}>;
+export { BOOKING_INCLUDE };
+export type { BookingWithRelations };
 
 export interface CreateBookingData {
-  customerId: string;
+  customerId: string | null;
+  source: BookingSource;
+  guestName: string | null;
+  guestPhone: string | null;
+  guestEmail: string | null;
+  tableId: string;
+  startsAt: Date;
+  endsAt: Date;
+  partySize: number;
+  status: BookingStatus;
+  depositAmountPaisa: number;
+  paymentDueAt: Date | null;
+  notes: string | null;
+  now: Date;
+}
+
+export interface RescheduleBookingData {
+  id: string;
   tableId: string;
   startsAt: Date;
   endsAt: Date;
   partySize: number;
   depositAmountPaisa: number;
-  paymentDueAt: Date;
-  notes: string | null;
+  notes?: string | null;
+  cancelInitiatedPayments: boolean;
   now: Date;
 }
 
@@ -35,6 +57,8 @@ export interface ListBookingsParams {
   status?: BookingStatus;
   from?: Date;
   to?: Date;
+  date?: string;
+  source?: BookingSource;
 }
 
 @Injectable()
@@ -71,17 +95,130 @@ export class BookingsRepository {
   }
 
   /**
-   * Creates a PENDING_PAYMENT booking with a server-computed deposit and hold.
-   * Inside the transaction, expired holds on the same table are swept first so
-   * they no longer occupy the table in the exclusion constraint. Concurrent
-   * overlapping inserts are resolved by PostgreSQL's booking_no_overlap
-   * exclusion constraint (one wins, the other raises 23P01).
+   * Creates a booking (PENDING_PAYMENT online hold or CONFIRMED staff booking).
+   * Locks the Table row so an admin cannot change capacity/active state in the
+   * middle of the create. Concurrent overlapping inserts are resolved by the
+   * PostgreSQL booking_no_overlap exclusion constraint.
    */
-  createWithHoldExpiry(data: CreateBookingData): Promise<BookingWithRelations> {
+  createBooking(data: CreateBookingData): Promise<BookingWithRelations> {
     return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${data.tableId} FOR UPDATE`;
+      const table = await tx.table.findUnique({
+        where: { id: data.tableId },
+        select: { capacity: true, isActive: true },
+      });
+      if (!table) {
+        throw new NotFoundException('Table not found', {
+          errorCode: 'TABLE_NOT_FOUND',
+        });
+      }
+      if (!table.isActive) {
+        throw new ConflictException('Table is not available for booking', {
+          errorCode: 'TABLE_INACTIVE',
+        });
+      }
+      if (data.partySize > table.capacity) {
+        throw new BadRequestException(
+          `partySize exceeds table capacity (${table.capacity})`,
+          { errorCode: 'PARTY_TOO_LARGE' },
+        );
+      }
+
+      if (data.status === BookingStatus.PENDING_PAYMENT) {
+        await tx.booking.updateMany({
+          where: {
+            tableId: data.tableId,
+            status: BookingStatus.PENDING_PAYMENT,
+            paymentDueAt: { lte: data.now },
+          },
+          data: { status: BookingStatus.EXPIRED },
+        });
+        await tx.payment.updateMany({
+          where: {
+            status: PaymentStatus.INITIATED,
+            booking: {
+              tableId: data.tableId,
+              status: BookingStatus.EXPIRED,
+            },
+          },
+          data: {
+            status: PaymentStatus.EXPIRED,
+            failureReason: 'Booking hold expired',
+          },
+        });
+      }
+
+      return tx.booking.create({
+        data: {
+          customerId: data.customerId,
+          source: data.source,
+          guestName: data.guestName,
+          guestPhone: data.guestPhone,
+          guestEmail: data.guestEmail,
+          tableId: data.tableId,
+          startsAt: data.startsAt,
+          endsAt: data.endsAt,
+          partySize: data.partySize,
+          status: data.status,
+          depositAmountPaisa: data.depositAmountPaisa,
+          paymentDueAt: data.paymentDueAt,
+          notes: data.notes,
+        },
+        include: BOOKING_INCLUDE,
+      });
+    });
+  }
+
+  /**
+   * Atomically applies a reschedule: locks both old and new tables, sweeps
+   * expired holds, verifies the new table's capacity/active state, updates the
+   * booking and invalidates initiated payments when the deposit changed.
+   */
+  async reschedule(
+    data: RescheduleBookingData,
+  ): Promise<BookingWithRelations | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const current = await tx.booking.findUnique({
+        where: { id: data.id },
+        select: { tableId: true, status: true, startsAt: true },
+      });
+      if (!current) {
+        throw new NotFoundException('Booking not found', {
+          errorCode: 'BOOKING_NOT_FOUND',
+        });
+      }
+
+      const tableIds = Array.from(new Set([current.tableId, data.tableId]));
+      for (const tableId of tableIds) {
+        await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${tableId} FOR UPDATE`;
+      }
+
+      // New table checks (always enforce active + capacity)
+      const table = await tx.table.findUnique({
+        where: { id: data.tableId },
+        select: { capacity: true, isActive: true },
+      });
+      if (!table) {
+        throw new NotFoundException('Table not found', {
+          errorCode: 'TABLE_NOT_FOUND',
+        });
+      }
+      if (!table.isActive) {
+        throw new ConflictException('Table is not available for booking', {
+          errorCode: 'TABLE_INACTIVE',
+        });
+      }
+      if (data.partySize > table.capacity) {
+        throw new BadRequestException(
+          `partySize exceeds table capacity (${table.capacity})`,
+          { errorCode: 'PARTY_TOO_LARGE' },
+        );
+      }
+
+      // Expired holds on the affected tables must not block the new slot.
       await tx.booking.updateMany({
         where: {
-          tableId: data.tableId,
+          tableId: { in: tableIds },
           status: BookingStatus.PENDING_PAYMENT,
           paymentDueAt: { lte: data.now },
         },
@@ -91,7 +228,7 @@ export class BookingsRepository {
         where: {
           status: PaymentStatus.INITIATED,
           booking: {
-            tableId: data.tableId,
+            tableId: { in: tableIds },
             status: BookingStatus.EXPIRED,
           },
         },
@@ -101,18 +238,34 @@ export class BookingsRepository {
         },
       });
 
-      return tx.booking.create({
+      const updated = await tx.booking.updateMany({
+        where: {
+          id: data.id,
+          status: { in: [BookingStatus.PENDING_PAYMENT, BookingStatus.CONFIRMED] },
+        },
         data: {
-          customerId: data.customerId,
           tableId: data.tableId,
           startsAt: data.startsAt,
           endsAt: data.endsAt,
           partySize: data.partySize,
-          status: BookingStatus.PENDING_PAYMENT,
           depositAmountPaisa: data.depositAmountPaisa,
-          paymentDueAt: data.paymentDueAt,
-          notes: data.notes,
+          ...(data.notes !== undefined ? { notes: data.notes } : {}),
         },
+      });
+      if (updated.count === 0) return null;
+
+      if (data.cancelInitiatedPayments) {
+        await tx.payment.updateMany({
+          where: { bookingId: data.id, status: PaymentStatus.INITIATED },
+          data: {
+            status: PaymentStatus.CANCELLED,
+            failureReason: 'Booking was rescheduled',
+          },
+        });
+      }
+
+      return tx.booking.findUniqueOrThrow({
+        where: { id: data.id },
         include: BOOKING_INCLUDE,
       });
     });
@@ -132,6 +285,17 @@ export class BookingsRepository {
       ...(params.customerId ? { customerId: params.customerId } : {}),
       ...(params.tableId ? { tableId: params.tableId } : {}),
       ...(params.status ? { status: params.status } : {}),
+      ...(params.source ? { source: params.source } : {}),
+      ...(params.date
+        ? {
+            startsAt: {
+              gte: new Date(`${params.date}T00:00:00.000+05:45`),
+              lt: new Date(
+                new Date(`${params.date}T00:00:00.000+05:45`).getTime() + 86_400_000,
+              ),
+            },
+          }
+        : {}),
       ...(params.from || params.to
         ? {
             startsAt: {
@@ -156,9 +320,33 @@ export class BookingsRepository {
     return { bookings, total };
   }
 
+  /** All bookings overlapping an NPT calendar day, for the staff day timeline. */
+  listForDay(date: string): Promise<BookingWithRelations[]> {
+    const dayStart = new Date(`${date}T00:00:00.000+05:45`);
+    const dayEnd = new Date(dayStart.getTime() + 86_400_000);
+    return this.prisma.booking.findMany({
+      where: {
+        startsAt: { lt: dayEnd },
+        endsAt: { gt: dayStart },
+        status: {
+          in: [
+            BookingStatus.PENDING_PAYMENT,
+            BookingStatus.CONFIRMED,
+            BookingStatus.COMPLETED,
+            BookingStatus.NO_SHOW,
+          ],
+        },
+      },
+      include: BOOKING_INCLUDE,
+      orderBy: [{ startsAt: 'asc' }, { createdAt: 'asc' }],
+    });
+  }
+
   /**
-   * Atomically cancels a PENDING_PAYMENT/CONFIRMED booking and cancels any
-   * INITIATED payments for it. Returns null if the booking was not in a
+   * Atomically cancels a PENDING_PAYMENT/CONFIRMED booking, cancels any
+   * INITIATED payments, and records refund eligibility on COMPLETED payments:
+   * full refund when cancelled at least refundCutoffHours before startsAt,
+   * otherwise NOT_ELIGIBLE. Returns null if the booking was not in a
    * cancellable state (another request changed it first).
    */
   cancelBooking(
@@ -166,6 +354,7 @@ export class BookingsRepository {
     actorId: string,
     reason: string | null,
     now: Date,
+    refundCutoffHours: number,
   ): Promise<BookingWithRelations | null> {
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.booking.updateMany({
@@ -190,25 +379,96 @@ export class BookingsRepository {
         },
       });
 
-      return tx.booking.findUnique({
+      const booking = await tx.booking.findUniqueOrThrow({
+        where: { id },
+        select: { startsAt: true },
+      });
+      const fullRefund =
+        booking.startsAt.getTime() - now.getTime() >=
+        refundCutoffHours * 60 * 60 * 1000;
+      const completedPayments = await tx.payment.findMany({
+        where: { bookingId: id, status: PaymentStatus.COMPLETED },
+        select: { id: true, amountPaisa: true },
+      });
+      for (const payment of completedPayments) {
+        await tx.payment.update({
+          where: { id: payment.id },
+          data: fullRefund
+            ? {
+                refundStatus: RefundStatus.PENDING,
+                refundAmountPaisa: payment.amountPaisa,
+                refundedAt: null,
+                refundedById: null,
+                refundReference: null,
+                refundNote: null,
+              }
+            : {
+                refundStatus: RefundStatus.NOT_ELIGIBLE,
+                refundAmountPaisa: 0,
+                refundedAt: null,
+                refundedById: null,
+                refundReference: null,
+                refundNote: null,
+              },
+        });
+      }
+
+      return tx.booking.findUniqueOrThrow({
         where: { id },
         include: BOOKING_INCLUDE,
       });
     });
   }
 
-  updateStatus(
+  /**
+   * Atomically transitions a started CONFIRMED booking to COMPLETED/NO_SHOW.
+   * Rechecks status and startsAt in the conditional UPDATE so a concurrent
+   * cancellation or premature terminal transition cannot win the race.
+   */
+  async updateStatus(
     id: string,
     status: BookingStatus,
     completedAt: Date | null,
-  ): Promise<BookingWithRelations> {
-    return this.prisma.booking.update({
-      where: { id },
+    now: Date,
+  ): Promise<BookingWithRelations | null> {
+    const updated = await this.prisma.booking.updateMany({
+      where: {
+        id,
+        status: BookingStatus.CONFIRMED,
+        startsAt: { lte: now },
+      },
       data: {
         status,
         ...(completedAt !== null ? { completedAt } : {}),
       },
-      include: BOOKING_INCLUDE,
+    });
+    if (updated.count === 0) return null;
+    return this.findByIdWithRelations(id);
+  }
+
+  /** Records guest arrival (check-in or seated) on a CONFIRMED booking. */
+  async markArrival(
+    id: string,
+    state: 'CHECK_IN' | 'SEAT',
+    now: Date,
+  ): Promise<BookingWithRelations | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const current = await tx.booking.findUnique({
+        where: { id },
+        select: { status: true, checkedInAt: true },
+      });
+      if (!current || current.status !== BookingStatus.CONFIRMED) return null;
+      await tx.booking.update({
+        where: { id },
+        data:
+          state === 'CHECK_IN'
+            ? { checkedInAt: current.checkedInAt ?? now }
+            : { checkedInAt: current.checkedInAt ?? now, seatedAt: now },
+      });
+      return tx.booking.findUniqueOrThrow({
+        where: { id },
+        include: BOOKING_INCLUDE,
+      });
     });
   }
 }

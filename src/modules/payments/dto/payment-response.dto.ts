@@ -3,6 +3,7 @@ import {
   BookingStatus,
   PaymentProvider,
   PaymentStatus,
+  RefundStatus,
 } from '../../../generated/prisma/client';
 
 export class PaymentBookingTableDto {
@@ -17,8 +18,8 @@ export class PaymentBookingSummaryDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
-  @ApiProperty({ format: 'uuid' })
-  customerId!: string;
+  @ApiProperty({ format: 'uuid', nullable: true })
+  customerId!: string | null;
 
   @ApiProperty({ enum: BookingStatus, example: BookingStatus.PENDING_PAYMENT })
   status!: BookingStatus;
@@ -81,6 +82,26 @@ export class PaymentResponseDto {
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   verifiedAt!: Date | null;
+
+  @ApiProperty({
+    enum: RefundStatus,
+    example: RefundStatus.NONE,
+    description:
+      'NONE = not cancelled; PENDING = eligible full refund awaiting manual gateway processing; NOT_ELIGIBLE = cancelled inside the refund cutoff; REFUNDED = gateway refund confirmed by staff',
+  })
+  refundStatus!: RefundStatus;
+
+  @ApiProperty({ nullable: true, description: 'Refund amount in paisa' })
+  refundAmountPaisa!: number | null;
+
+  @ApiProperty({ nullable: true })
+  refundReference!: string | null;
+
+  @ApiProperty({ nullable: true })
+  refundNote!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  refundedAt!: Date | null;
 
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt!: Date;

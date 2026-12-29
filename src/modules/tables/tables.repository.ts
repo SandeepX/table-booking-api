@@ -52,12 +52,36 @@ function blockingBookingWhere(now: Date): Prisma.BookingWhereInput {
   };
 }
 
+/** Raised when lowering capacity would conflict with an upcoming booking. */
+export class TableCapacityConflictError extends Error {
+  constructor(readonly tableId: string) {
+    super('Upcoming bookings exceed the new table capacity');
+    this.name = 'TableCapacityConflictError';
+  }
+}
+
+/** Raised when deactivating would conflict with an upcoming booking. */
+export class TableHasUpcomingBookingsError extends Error {
+  constructor(readonly tableId: string) {
+    super('Table has upcoming active bookings');
+    this.name = 'TableHasUpcomingBookingsError';
+  }
+}
+
 @Injectable()
 export class TablesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   findById(id: string): Promise<Table | null> {
     return this.prisma.table.findUnique({ where: { id } });
+  }
+
+  /** All active tables ordered by name, for the staff day timeline. */
+  listActive(): Promise<Table[]> {
+    return this.prisma.table.findMany({
+      where: { isActive: true },
+      orderBy: [{ name: 'asc' }],
+    });
   }
 
   findByNameInsensitive(name: string, excludeId?: string): Promise<Table | null> {
@@ -79,15 +103,47 @@ export class TablesRepository {
     });
   }
 
-  update(id: string, data: UpdateTableData): Promise<Table> {
-    return this.prisma.table.update({
-      where: { id },
-      data: {
-        ...(data.name !== undefined ? { name: data.name } : {}),
-        ...(data.capacity !== undefined ? { capacity: data.capacity } : {}),
-        ...(data.area !== undefined ? { area: data.area } : {}),
-        ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
-      },
+  async update(id: string, data: UpdateTableData): Promise<Table> {
+    return this.prisma.$transaction(async (tx) => {
+      const needsLock = data.capacity !== undefined || data.isActive === false;
+      if (needsLock) {
+        // Serialise with booking creation (which also locks the Table row)
+        // so an admin cannot lower capacity or deactivate underneath a newly
+        // created booking.
+        await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${id} FOR UPDATE`;
+        const now = new Date();
+        const blocking = {
+          tableId: id,
+          endsAt: { gt: now },
+          ...blockingBookingWhere(now),
+        };
+        if (data.capacity !== undefined) {
+          const oversized = await tx.booking.count({
+            where: { ...blocking, partySize: { gt: data.capacity } },
+          });
+          if (oversized > 0) throw new TableCapacityConflictError(id);
+        }
+        if (data.isActive === false) {
+          const existingTable = await tx.table.findUnique({
+            where: { id },
+            select: { isActive: true },
+          });
+          if (existingTable?.isActive) {
+            const upcoming = await tx.booking.count({ where: blocking });
+            if (upcoming > 0) throw new TableHasUpcomingBookingsError(id);
+          }
+        }
+      }
+
+      return tx.table.update({
+        where: { id },
+        data: {
+          ...(data.name !== undefined ? { name: data.name } : {}),
+          ...(data.capacity !== undefined ? { capacity: data.capacity } : {}),
+          ...(data.area !== undefined ? { area: data.area } : {}),
+          ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
+        },
+      });
     });
   }
 
@@ -158,9 +214,25 @@ export class TablesRepository {
   }
 
   async deactivate(id: string): Promise<void> {
-    await this.prisma.table.update({
-      where: { id },
-      data: { isActive: false },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${id} FOR UPDATE`;
+      const table = await tx.table.findUnique({
+        where: { id },
+        select: { isActive: true },
+      });
+      if (!table?.isActive) return; // idempotent
+
+      const now = new Date();
+      const upcoming = await tx.booking.count({
+        where: {
+          tableId: id,
+          endsAt: { gt: now },
+          ...blockingBookingWhere(now),
+        },
+      });
+      if (upcoming > 0) throw new TableHasUpcomingBookingsError(id);
+
+      await tx.table.update({ where: { id }, data: { isActive: false } });
     });
   }
 }

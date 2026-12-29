@@ -41,23 +41,77 @@ enum PaymentStatus {
   CANCELLED
 }
 
+enum RefundStatus {
+  NONE
+  PENDING
+  NOT_ELIGIBLE
+  REFUNDED
+}
+
+enum BookingSource {
+  ONLINE
+  WALK_IN
+  PHONE
+}
+
+enum AuthTokenType {
+  PASSWORD_RESET
+  EMAIL_VERIFICATION
+}
+
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  email        String   @unique
-  passwordHash String?
-  googleId     String?  @unique
-  name         String
-  phone        String?
-  role         Role     @default(CUSTOMER)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  id             String    @id @default(uuid()) @db.Uuid
+  email          String    @unique
+  passwordHash   String?
+  googleId       String?   @unique
+  name           String
+  phone          String?
+  role           Role      @default(CUSTOMER)
+  isActive       Boolean   @default(true)
+  emailVerifiedAt DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
 
   refreshTokens     RefreshToken[]
+  authTokens        AuthToken[]
   bookings          Booking[] @relation("CustomerBookings")
   cancelledBookings Booking[] @relation("CancelledBookings")
+  refundedPayments  Payment[] @relation("RefundedPayments")
 
   @@index([role])
+}
+
+model AuthToken {
+  id        String        @id @default(uuid()) @db.Uuid
+  type      AuthTokenType
+  tokenHash String        @unique @db.VarChar(64)
+  userId    String        @db.Uuid
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime      @db.Timestamptz(3)
+  usedAt    DateTime?     @db.Timestamptz(3)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, type])
+  @@index([expiresAt])
+}
+
+/** Weekly operating hours in restaurant local time (Asia/Kathmandu, UTC+05:45). */
+model OpeningHour {
+  dayOfWeek   Int      @id
+  openMinute  Int
+  closeMinute Int
+  isClosed    Boolean  @default(false)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+}
+
+/** Date-specific closures or special hours; `date` is an NPT wall-date (YYYY-MM-DD). */
+model Holiday {
+  date        String   @id @db.VarChar(10)
+  name        String   @db.VarChar(120)
+  isClosed    Boolean  @default(true)
+  openMinute  Int?
+  closeMinute Int?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
 }
 
 model RefreshToken {
@@ -89,8 +143,12 @@ model Table {
 
 model Booking {
   id                  String        @id @default(uuid()) @db.Uuid
-  customerId          String        @db.Uuid
-  customer            User          @relation("CustomerBookings", fields: [customerId], references: [id], onDelete: Restrict)
+  customerId          String?       @db.Uuid
+  customer            User?         @relation("CustomerBookings", fields: [customerId], references: [id], onDelete: SetNull)
+  source              BookingSource @default(ONLINE)
+  guestName           String?       @db.VarChar(100)
+  guestPhone          String?       @db.VarChar(20)
+  guestEmail          String?       @db.VarChar(254)
   tableId             String        @db.Uuid
   table               Table         @relation(fields: [tableId], references: [id], onDelete: Restrict)
   startsAt            DateTime      @db.Timestamptz(3)
@@ -100,6 +158,8 @@ model Booking {
   depositAmountPaisa  Int
   paymentDueAt        DateTime?     @db.Timestamptz(3)
   notes               String?       @db.VarChar(500)
+  checkedInAt         DateTime?     @db.Timestamptz(3)
+  seatedAt            DateTime?     @db.Timestamptz(3)
   cancelledAt         DateTime?     @db.Timestamptz(3)
   cancelledById       String?       @db.Uuid
   cancelledBy         User?         @relation("CancelledBookings", fields: [cancelledById], references: [id], onDelete: SetNull)
@@ -129,10 +189,18 @@ model Payment {
   failureReason         String?
   rawResponse           Json?
   verifiedAt            DateTime?       @db.Timestamptz(3)
+  refundStatus          RefundStatus    @default(NONE)
+  refundAmountPaisa     Int?
+  refundReference       String?         @db.VarChar(200)
+  refundNote            String?         @db.VarChar(300)
+  refundedAt            DateTime?       @db.Timestamptz(3)
+  refundedById          String?         @db.Uuid
+  refundedBy            User?           @relation("RefundedPayments", fields: [refundedById], references: [id], onDelete: SetNull)
   createdAt             DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt             DateTime        @updatedAt @db.Timestamptz(3)
 
   @@unique([provider, providerRef])
   @@index([bookingId])
   @@index([status])
+  @@index([refundStatus])
 }

@@ -12,11 +12,16 @@ import {
 } from '../../common/dto/pagination-query.dto';
 import { isUniqueConstraintError } from '../../common/utils/database-errors';
 import { Role, Table } from '../../generated/prisma/client';
+import { ScheduleService } from '../schedule/schedule.service';
 import { CreateTableDto } from './dto/create-table.dto';
 import { ListTablesQueryDto } from './dto/list-tables-query.dto';
 import { TableAvailabilityQueryDto } from './dto/table-availability-query.dto';
 import { UpdateTableDto } from './dto/update-table.dto';
-import { TablesRepository } from './tables.repository';
+import {
+  TableCapacityConflictError,
+  TableHasUpcomingBookingsError,
+  TablesRepository,
+} from './tables.repository';
 
 const MIN_WINDOW_MINUTES = 30;
 const MAX_WINDOW_HOURS = 12;
@@ -31,7 +36,10 @@ export interface TableAvailability {
 
 @Injectable()
 export class TablesService {
-  constructor(private readonly tables: TablesRepository) {}
+  constructor(
+    private readonly tables: TablesRepository,
+    private readonly schedule: ScheduleService,
+  ) {}
 
   async create(dto: CreateTableDto): Promise<Table> {
     const name = dto.name.trim();
@@ -132,6 +140,18 @@ export class TablesService {
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       });
     } catch (error) {
+      if (error instanceof TableCapacityConflictError) {
+        throw new ConflictException(
+          'Cannot lower capacity below the party size of upcoming active bookings; cancel or reassign them first',
+          { errorCode: 'TABLE_CAPACITY_CONFLICT' },
+        );
+      }
+      if (error instanceof TableHasUpcomingBookingsError) {
+        throw new ConflictException(
+          'Table has upcoming active bookings; cancel or reassign them first',
+          { errorCode: 'TABLE_HAS_UPCOMING_BOOKINGS' },
+        );
+      }
       if (isUniqueConstraintError(error)) {
         throw new ConflictException('A table with this name already exists', {
           errorCode: 'TABLE_NAME_TAKEN',
@@ -151,7 +171,17 @@ export class TablesService {
     if (!target.isActive) return; // idempotent
 
     await this.assertNoUpcomingBlockingBookings(id);
-    await this.tables.deactivate(id);
+    try {
+      await this.tables.deactivate(id);
+    } catch (error) {
+      if (error instanceof TableHasUpcomingBookingsError) {
+        throw new ConflictException(
+          'Table has upcoming active bookings; cancel or reassign them first',
+          { errorCode: 'TABLE_HAS_UPCOMING_BOOKINGS' },
+        );
+      }
+      throw error;
+    }
   }
 
   async getAvailability(
@@ -187,6 +217,8 @@ export class TablesService {
         { errorCode: 'INVALID_TIME_WINDOW' },
       );
     }
+
+    await this.schedule.assertOpenForBooking(startsAt, endsAt);
 
     const tables = await this.tables.findAvailable({
       startsAt,

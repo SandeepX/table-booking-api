@@ -1760,6 +1760,19 @@ svg {
   font-weight: 600;
 }
 
+.booking-notes--refund {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: fit-content;
+}
+
+.refund-amount {
+  font-weight: 600;
+  color: var(--ink);
+}
+
 .booking-actions {
   display: flex;
   flex-direction: column;
@@ -1958,6 +1971,13 @@ svg {
 
 .data-table .align-right {
   text-align: right;
+}
+
+.data-table .table-empty {
+  padding: 32px 18px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.88rem;
 }
 
 .row-muted {

@@ -18,6 +18,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { BookingsModule } from './modules/bookings/bookings.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { ScheduleModule } from './modules/schedule/schedule.module';
 import { TablesModule } from './modules/tables/tables.module';
 import { UsersModule } from './modules/users/users.module';
 
@@ -43,6 +44,7 @@ import { UsersModule } from './modules/users/users.module';
     UsersModule,
     AuthModule,
     TablesModule,
+    ScheduleModule,
     BookingsModule,
     NotificationsModule,
     PaymentsModule,

@@ -44,6 +44,7 @@ export interface CreateUserData {
   googleId?: string | null;
   phone?: string | null;
   role?: Role;
+  emailVerifiedAt?: Date | null;
 }
 
 export interface UpdateProfileData {
@@ -96,7 +97,16 @@ export class UsersRepository {
         googleId: data.googleId ?? null,
         phone: data.phone ?? null,
         role: data.role ?? Role.CUSTOMER,
+        emailVerifiedAt: data.emailVerifiedAt ?? null,
       },
+    });
+  }
+
+  /** Marks the email as verified if it is not verified yet. */
+  async markEmailVerified(id: string, now: Date): Promise<void> {
+    await this.prisma.user.updateMany({
+      where: { id, emailVerifiedAt: null },
+      data: { emailVerifiedAt: now },
     });
   }
 

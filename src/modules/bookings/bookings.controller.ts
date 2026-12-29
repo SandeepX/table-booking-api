@@ -32,8 +32,12 @@ import {
 } from './dto/booking-response.dto';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
+import { CreateManualBookingDto } from './dto/create-manual-booking.dto';
 import { ListBookingsQueryDto } from './dto/list-bookings-query.dto';
+import { MarkArrivalDto } from './dto/mark-arrival.dto';
+import { RescheduleBookingDto } from './dto/reschedule-booking.dto';
 import { UpdateBookingStatusDto } from './dto/update-booking-status.dto';
+import { DayViewQueryDto, DayViewResponseDto } from './dto/day-view.dto';
 import { BookingWithRelations } from './bookings.repository';
 import { BookingsService } from './bookings.service';
 
@@ -59,6 +63,23 @@ export class BookingsController {
     return this.bookingsService.create(dto, user);
   }
 
+  @Post('manual')
+  @Roles(Role.STAFF, Role.ADMIN)
+  @ApiOperation({
+    summary:
+      'Create a CONFIRMED walk-in or phone booking for a guest without an account or online deposit (staff/admin)',
+  })
+  @ApiCreatedResponse({ type: BookingResponseDto })
+  @ApiBadRequestResponse()
+  @ApiForbiddenResponse()
+  @ApiNotFoundResponse()
+  @ApiConflictResponse()
+  createManual(
+    @Body() dto: CreateManualBookingDto,
+  ): Promise<BookingWithRelations> {
+    return this.bookingsService.createManual(dto);
+  }
+
   @Get()
   @ApiOperation({
     summary:
@@ -71,6 +92,19 @@ export class BookingsController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<PaginatedResult<BookingWithRelations>> {
     return this.bookingsService.list(query, user);
+  }
+
+  @Get('day')
+  @Roles(Role.STAFF, Role.ADMIN)
+  @ApiOperation({
+    summary:
+      'Staff day view: timeline of active tables against opening hours with check-in and seated states',
+  })
+  @ApiOkResponse({ type: DayViewResponseDto })
+  @ApiForbiddenResponse()
+  @ApiBadRequestResponse()
+  dayView(@Query() query: DayViewQueryDto): Promise<DayViewResponseDto> {
+    return this.bookingsService.dayView(query.date);
   }
 
   @Get(':id')
@@ -120,5 +154,38 @@ export class BookingsController {
     @Body() dto: UpdateBookingStatusDto,
   ): Promise<BookingWithRelations> {
     return this.bookingsService.updateStatus(id, dto);
+  }
+
+  @Patch(':id/reschedule')
+  @ApiOperation({
+    summary:
+      'Change the time, table, party size or notes of an upcoming booking without cancelling it',
+  })
+  @ApiOkResponse({ type: BookingResponseDto })
+  @ApiBadRequestResponse()
+  @ApiNotFoundResponse()
+  @ApiConflictResponse()
+  reschedule(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RescheduleBookingDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<BookingWithRelations> {
+    return this.bookingsService.reschedule(id, dto, user);
+  }
+
+  @Patch(':id/arrival')
+  @Roles(Role.STAFF, Role.ADMIN)
+  @ApiOperation({
+    summary: 'Record check-in or seated state for a CONFIRMED booking (staff/admin)',
+  })
+  @ApiOkResponse({ type: BookingResponseDto })
+  @ApiForbiddenResponse()
+  @ApiNotFoundResponse()
+  @ApiConflictResponse()
+  markArrival(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: MarkArrivalDto,
+  ): Promise<BookingWithRelations> {
+    return this.bookingsService.markArrival(id, dto);
   }
 }
