@@ -4,6 +4,11 @@ import { BookingSource, BookingStatus } from '../../../generated/prisma/client';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 
 export class ListBookingsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ format: 'uuid', description: 'Filter by branch' })
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+
   @ApiPropertyOptional({ enum: BookingStatus, description: 'Filter by status' })
   @IsOptional()
   @IsEnum(BookingStatus)

@@ -20,3 +20,11 @@ export const CurrentUser = createParamDecorator(
     return request.user;
   },
 );
+
+/** Same as CurrentUser, but returns null on public routes with no token. */
+export const OptionalCurrentUser = createParamDecorator(
+  (_data: unknown, ctx: ExecutionContext): AuthenticatedUser | null => {
+    const request = ctx.switchToHttp().getRequest<AppRequest>();
+    return request.user ?? null;
+  },
+);

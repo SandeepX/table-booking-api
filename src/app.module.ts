@@ -14,13 +14,18 @@ import { envSchema } from './config/env.validation';
 import { HealthModule } from './infra/health/health.module';
 import { PrismaModule } from './infra/prisma/prisma.module';
 import { RedisModule } from './infra/redis/redis.module';
+import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { BookingsModule } from './modules/bookings/bookings.module';
+import { BranchesModule } from './modules/branches/branches.module';
+import { MenuModule } from './modules/menu/menu.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { ReviewsModule } from './modules/reviews/reviews.module';
 import { ScheduleModule } from './modules/schedule/schedule.module';
 import { TablesModule } from './modules/tables/tables.module';
 import { UsersModule } from './modules/users/users.module';
+import { WaitlistModule } from './modules/waitlist/waitlist.module';
 
 @Module({
   imports: [
@@ -42,12 +47,17 @@ import { UsersModule } from './modules/users/users.module';
     RedisModule,
     HealthModule,
     UsersModule,
+    BranchesModule,
     AuthModule,
     TablesModule,
     ScheduleModule,
     BookingsModule,
     NotificationsModule,
     PaymentsModule,
+    MenuModule,
+    WaitlistModule,
+    ReviewsModule,
+    AnalyticsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

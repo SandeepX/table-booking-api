@@ -16,6 +16,7 @@ import {
   Prisma,
   RefundStatus,
 } from '../../generated/prisma/client';
+import { blockingBookingWhere } from '../tables/tables.repository';
 
 export { BOOKING_INCLUDE };
 export type { BookingWithRelations };
@@ -27,6 +28,8 @@ export interface CreateBookingData {
   guestPhone: string | null;
   guestEmail: string | null;
   tableId: string;
+  /** Extra tables joined to hold a large party (may be empty). */
+  extraTableIds: string[];
   startsAt: Date;
   endsAt: Date;
   partySize: number;
@@ -40,6 +43,7 @@ export interface CreateBookingData {
 export interface RescheduleBookingData {
   id: string;
   tableId: string;
+  extraTableIds: string[];
   startsAt: Date;
   endsAt: Date;
   partySize: number;
@@ -53,6 +57,7 @@ export interface ListBookingsParams {
   skip: number;
   take: number;
   customerId?: string;
+  branchId?: string;
   tableId?: string;
   status?: BookingStatus;
   from?: Date;
@@ -102,24 +107,44 @@ export class BookingsRepository {
    */
   createBooking(data: CreateBookingData): Promise<BookingWithRelations> {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${data.tableId} FOR UPDATE`;
-      const table = await tx.table.findUnique({
-        where: { id: data.tableId },
-        select: { capacity: true, isActive: true },
+      const extraTableIds = Array.from(
+        new Set(data.extraTableIds.filter((id) => id !== data.tableId)),
+      );
+      const allTableIds = [data.tableId, ...extraTableIds].sort();
+      for (const tableId of allTableIds) {
+        await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${tableId} FOR UPDATE`;
+      }
+      const tables = await tx.table.findMany({
+        where: { id: { in: allTableIds } },
       });
-      if (!table) {
+      const primary = tables.find((entry) => entry.id === data.tableId);
+      if (!primary) {
         throw new NotFoundException('Table not found', {
           errorCode: 'TABLE_NOT_FOUND',
         });
       }
-      if (!table.isActive) {
-        throw new ConflictException('Table is not available for booking', {
-          errorCode: 'TABLE_INACTIVE',
-        });
+      for (const table of tables) {
+        if (!table.isActive) {
+          throw new ConflictException('Table is not available for booking', {
+            errorCode: 'TABLE_INACTIVE',
+          });
+        }
+        if (table.branchId !== primary.branchId) {
+          throw new BadRequestException(
+            'Joined tables must belong to the same branch',
+            { errorCode: 'TABLE_BRANCH_MISMATCH' },
+          );
+        }
       }
-      if (data.partySize > table.capacity) {
+      const totalCapacity = tables.reduce(
+        (sum, table) => sum + table.capacity,
+        0,
+      );
+      if (data.partySize > totalCapacity) {
         throw new BadRequestException(
-          `partySize exceeds table capacity (${table.capacity})`,
+          extraTableIds.length > 0
+            ? `partySize exceeds the joined table capacity (${totalCapacity})`
+            : `partySize exceeds table capacity (${totalCapacity})`,
           { errorCode: 'PARTY_TOO_LARGE' },
         );
       }
@@ -127,7 +152,7 @@ export class BookingsRepository {
       if (data.status === BookingStatus.PENDING_PAYMENT) {
         await tx.booking.updateMany({
           where: {
-            tableId: data.tableId,
+            tableId: { in: allTableIds },
             status: BookingStatus.PENDING_PAYMENT,
             paymentDueAt: { lte: data.now },
           },
@@ -137,7 +162,7 @@ export class BookingsRepository {
           where: {
             status: PaymentStatus.INITIATED,
             booking: {
-              tableId: data.tableId,
+              tableId: { in: allTableIds },
               status: BookingStatus.EXPIRED,
             },
           },
@@ -146,6 +171,52 @@ export class BookingsRepository {
             failureReason: 'Booking hold expired',
           },
         });
+      }
+
+      // The DB exclusion constraint only guards the primary table. Locked
+      // tables + this check guard extra tables and tables joined elsewhere.
+      const overlap = {
+        startsAt: { lt: data.endsAt },
+        endsAt: { gt: data.startsAt },
+        ...blockingBookingWhere(data.now),
+      };
+      if (extraTableIds.length > 0) {
+        const conflict = await tx.booking.findFirst({
+          where: {
+            AND: [
+              overlap,
+              {
+                OR: [
+                  { tableId: { in: extraTableIds } },
+                  { joinedTables: { some: { tableId: { in: allTableIds } } } },
+                ],
+              },
+            ],
+          },
+          select: { id: true },
+        });
+        if (conflict) {
+          throw new ConflictException(
+            'The selected table is not available for that time slot',
+            { errorCode: 'BOOKING_CONFLICT' },
+          );
+        }
+      } else {
+        const joinedConflict = await tx.booking.findFirst({
+          where: {
+            AND: [
+              overlap,
+              { joinedTables: { some: { tableId: { in: allTableIds } } } },
+            ],
+          },
+          select: { id: true },
+        });
+        if (joinedConflict) {
+          throw new ConflictException(
+            'The selected table is not available for that time slot',
+            { errorCode: 'BOOKING_CONFLICT' },
+          );
+        }
       }
 
       return tx.booking.create({
@@ -163,6 +234,13 @@ export class BookingsRepository {
           depositAmountPaisa: data.depositAmountPaisa,
           paymentDueAt: data.paymentDueAt,
           notes: data.notes,
+          ...(extraTableIds.length > 0
+            ? {
+                joinedTables: {
+                  create: extraTableIds.map((tableId) => ({ tableId })),
+                },
+              }
+            : {}),
         },
         include: BOOKING_INCLUDE,
       });
@@ -188,30 +266,84 @@ export class BookingsRepository {
         });
       }
 
-      const tableIds = Array.from(new Set([current.tableId, data.tableId]));
+      const extraTableIds = Array.from(
+        new Set(data.extraTableIds.filter((id) => id !== data.tableId)),
+      );
+      const newTableIds = [data.tableId, ...extraTableIds];
+      const tableIds = Array.from(
+        new Set([current.tableId, ...newTableIds]),
+      ).sort();
       for (const tableId of tableIds) {
         await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${tableId} FOR UPDATE`;
       }
 
       // New table checks (always enforce active + capacity)
-      const table = await tx.table.findUnique({
-        where: { id: data.tableId },
-        select: { capacity: true, isActive: true },
+      const tables = await tx.table.findMany({
+        where: { id: { in: newTableIds } },
       });
-      if (!table) {
+      const primary = tables.find((entry) => entry.id === data.tableId);
+      if (!primary) {
         throw new NotFoundException('Table not found', {
           errorCode: 'TABLE_NOT_FOUND',
         });
       }
-      if (!table.isActive) {
-        throw new ConflictException('Table is not available for booking', {
-          errorCode: 'TABLE_INACTIVE',
-        });
+      for (const table of tables) {
+        if (!table.isActive) {
+          throw new ConflictException('Table is not available for booking', {
+            errorCode: 'TABLE_INACTIVE',
+          });
+        }
+        if (table.branchId !== primary.branchId) {
+          throw new BadRequestException(
+            'Joined tables must belong to the same branch',
+            { errorCode: 'TABLE_BRANCH_MISMATCH' },
+          );
+        }
       }
-      if (data.partySize > table.capacity) {
+      const totalCapacity = tables.reduce(
+        (sum, table) => sum + table.capacity,
+        0,
+      );
+      if (data.partySize > totalCapacity) {
         throw new BadRequestException(
-          `partySize exceeds table capacity (${table.capacity})`,
+          extraTableIds.length > 0
+            ? `partySize exceeds the joined table capacity (${totalCapacity})`
+            : `partySize exceeds table capacity (${totalCapacity})`,
           { errorCode: 'PARTY_TOO_LARGE' },
+        );
+      }
+
+      // Joined/extra tables and tables joined by other bookings must not overlap.
+      const overlap = {
+        id: { not: data.id },
+        startsAt: { lt: data.endsAt },
+        endsAt: { gt: data.startsAt },
+        ...blockingBookingWhere(data.now),
+      };
+      const conflict = await tx.booking.findFirst({
+        where: {
+          AND: [
+            overlap,
+            {
+              OR: [
+                ...(extraTableIds.length > 0
+                  ? [{ tableId: { in: extraTableIds } }]
+                  : []),
+                {
+                  joinedTables: {
+                    some: { tableId: { in: newTableIds } },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+        select: { id: true },
+      });
+      if (conflict) {
+        throw new ConflictException(
+          'The selected table is not available for that time slot',
+          { errorCode: 'BOOKING_CONFLICT' },
         );
       }
 
@@ -254,6 +386,18 @@ export class BookingsRepository {
       });
       if (updated.count === 0) return null;
 
+      if (data.extraTableIds !== undefined || data.tableId !== current.tableId) {
+        await tx.bookingTable.deleteMany({ where: { bookingId: data.id } });
+        if (extraTableIds.length > 0) {
+          await tx.bookingTable.createMany({
+            data: extraTableIds.map((tableId) => ({
+              bookingId: data.id,
+              tableId,
+            })),
+          });
+        }
+      }
+
       if (data.cancelInitiatedPayments) {
         await tx.payment.updateMany({
           where: { bookingId: data.id, status: PaymentStatus.INITIATED },
@@ -283,6 +427,7 @@ export class BookingsRepository {
   ): Promise<{ bookings: BookingWithRelations[]; total: number }> {
     const where: Prisma.BookingWhereInput = {
       ...(params.customerId ? { customerId: params.customerId } : {}),
+      ...(params.branchId ? { table: { branchId: params.branchId } } : {}),
       ...(params.tableId ? { tableId: params.tableId } : {}),
       ...(params.status ? { status: params.status } : {}),
       ...(params.source ? { source: params.source } : {}),
@@ -321,13 +466,14 @@ export class BookingsRepository {
   }
 
   /** All bookings overlapping an NPT calendar day, for the staff day timeline. */
-  listForDay(date: string): Promise<BookingWithRelations[]> {
+  listForDay(date: string, branchId?: string): Promise<BookingWithRelations[]> {
     const dayStart = new Date(`${date}T00:00:00.000+05:45`);
     const dayEnd = new Date(dayStart.getTime() + 86_400_000);
     return this.prisma.booking.findMany({
       where: {
         startsAt: { lt: dayEnd },
         endsAt: { gt: dayStart },
+        ...(branchId ? { table: { branchId } } : {}),
         status: {
           in: [
             BookingStatus.PENDING_PAYMENT,

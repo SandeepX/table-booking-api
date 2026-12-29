@@ -13,11 +13,19 @@ import {
   PaginatedResult,
 } from '../../common/dto/pagination-query.dto';
 import { isExclusionConstraintError } from '../../common/utils/database-errors';
-import { BookingSource, BookingStatus, Role } from '../../generated/prisma/client';
+import {
+  BookingSource,
+  BookingStatus,
+  Role,
+  Table,
+} from '../../generated/prisma/client';
+import { BranchesService } from '../branches/branches.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ScheduleService } from '../schedule/schedule.service';
 import { UsersRepository } from '../users/users.repository';
 import { TablesRepository } from '../tables/tables.repository';
+import { TablesService } from '../tables/tables.service';
+import { WaitlistService } from '../waitlist/waitlist.service';
 import {
   BookingWithRelations,
   BookingsRepository,
@@ -45,8 +53,11 @@ export class BookingsService {
   constructor(
     private readonly bookings: BookingsRepository,
     private readonly tables: TablesRepository,
+    private readonly tablesService: TablesService,
+    private readonly branches: BranchesService,
     private readonly schedule: ScheduleService,
     private readonly notifications: NotificationsService,
+    private readonly waitlist: WaitlistService,
     private readonly users: UsersRepository,
     config: ConfigService,
   ) {
@@ -80,8 +91,19 @@ export class BookingsService {
     const endsAt = new Date(dto.endsAt);
     const now = new Date();
     this.assertBookingWindow(startsAt, endsAt, now);
-    await this.schedule.assertOpenForBooking(startsAt, endsAt);
-    await this.assertTableFits(dto.tableId, dto.partySize);
+    const { tableId, extraTableIds, branchId } = await this.resolveTables({
+      tableId: dto.tableId,
+      branchId: dto.branchId,
+      startsAt,
+      endsAt,
+      partySize: dto.partySize,
+      now,
+    });
+    await this.schedule.assertOpenForBookingInBranch(
+      startsAt,
+      endsAt,
+      branchId,
+    );
 
     const depositAmountPaisa = dto.partySize * this.depositPerSeatPaisa;
     const paymentDueAt = new Date(now.getTime() + this.holdMinutes * 60_000);
@@ -93,7 +115,8 @@ export class BookingsService {
         guestName: null,
         guestPhone: null,
         guestEmail: null,
-        tableId: dto.tableId,
+        tableId,
+        extraTableIds,
         startsAt,
         endsAt,
         partySize: dto.partySize,
@@ -125,8 +148,19 @@ export class BookingsService {
     const endsAt = new Date(dto.endsAt);
     const now = new Date();
     this.assertBookingWindow(startsAt, endsAt, now);
-    await this.schedule.assertOpenForBooking(startsAt, endsAt);
-    await this.assertTableFits(dto.tableId, dto.partySize);
+    const { tableId, extraTableIds, branchId } = await this.resolveTables({
+      tableId: dto.tableId,
+      branchId: dto.branchId,
+      startsAt,
+      endsAt,
+      partySize: dto.partySize,
+      now,
+    });
+    await this.schedule.assertOpenForBookingInBranch(
+      startsAt,
+      endsAt,
+      branchId,
+    );
 
     if (dto.customerId) {
       const customer = await this.users.findById(dto.customerId);
@@ -146,7 +180,8 @@ export class BookingsService {
         guestName: dto.guestName,
         guestPhone: dto.guestPhone ?? null,
         guestEmail: dto.guestEmail ?? null,
-        tableId: dto.tableId,
+        tableId,
+        extraTableIds,
         startsAt,
         endsAt,
         partySize: dto.partySize,
@@ -217,12 +252,54 @@ export class BookingsService {
       : dto.startsAt
         ? new Date(startsAt.getTime() + originalDurationMs)
         : booking.endsAt;
-    const tableId = dto.tableId ?? booking.tableId;
+    const currentExtraIds = booking.joinedTables.map((row) => row.table.id);
+    const currentCapacity =
+      booking.table.capacity +
+      booking.joinedTables.reduce((sum, row) => sum + row.table.capacity, 0);
     const partySize = dto.partySize ?? booking.partySize;
     const notes = dto.notes !== undefined ? dto.notes : booking.notes;
+    const primaryTable = await this.tables.findById(booking.tableId);
+    if (!primaryTable) {
+      throw new NotFoundException('Table not found', {
+        errorCode: 'TABLE_NOT_FOUND',
+      });
+    }
+    let tableId = booking.tableId;
+    let extraTableIds = currentExtraIds;
+    if (dto.tableId !== undefined) {
+      tableId = dto.tableId;
+      extraTableIds = dto.tableId === booking.tableId ? currentExtraIds : [];
+      const table = await this.assertTableFits(tableId, partySize);
+      extraTableIds = extraTableIds.filter((id) => {
+        return id !== tableId;
+      });
+      void table;
+    } else if (partySize <= currentCapacity) {
+      // Existing tables can still hold the party.
+      await this.assertTableFits(tableId, partySize);
+    } else {
+      // Party grew beyond the current tables: auto-assign again.
+      const assignment = await this.tablesService.findAssignmentInBranch({
+        branchId: primaryTable.branchId,
+        startsAt,
+        endsAt,
+        partySize,
+        now,
+      });
+      if (!assignment || assignment.length === 0) {
+        throw new ConflictException(
+          'No table is available for that time slot',
+          { errorCode: 'NO_TABLE_AVAILABLE' },
+        );
+      }
+      tableId = assignment[0].id;
+      extraTableIds = assignment.slice(1).map((table) => table.id);
+    }
 
     const unchanged =
       tableId === booking.tableId &&
+      extraTableIds.length === currentExtraIds.length &&
+      extraTableIds.every((id) => currentExtraIds.includes(id)) &&
       startsAt.getTime() === booking.startsAt.getTime() &&
       endsAt.getTime() === booking.endsAt.getTime() &&
       partySize === booking.partySize &&
@@ -230,8 +307,11 @@ export class BookingsService {
     if (unchanged) return booking;
 
     this.assertBookingWindow(startsAt, endsAt, now);
-    await this.schedule.assertOpenForBooking(startsAt, endsAt);
-    await this.assertTableFits(tableId, partySize);
+    await this.schedule.assertOpenForBookingInBranch(
+      startsAt,
+      endsAt,
+      primaryTable.branchId,
+    );
 
     // Unpaid holds recompute their deposit; confirmed paid bookings keep their
     // original recorded deposit so payment/refund amounts stay consistent.
@@ -247,6 +327,7 @@ export class BookingsService {
       updated = await this.bookings.reschedule({
         id,
         tableId,
+        extraTableIds,
         startsAt,
         endsAt,
         partySize,
@@ -284,7 +365,7 @@ export class BookingsService {
    * Staff day timeline: operating window for the NPT date plus each active
    * table with its bookings for that day (including check-in/seated state).
    */
-  async dayView(date: string): Promise<DayViewResponseDto> {
+  async dayView(date: string, branchId?: string): Promise<DayViewResponseDto> {
     const parsed = new Date(`${date}T00:00:00.000Z`);
     if (
       Number.isNaN(parsed.getTime()) ||
@@ -294,11 +375,12 @@ export class BookingsService {
         errorCode: 'INVALID_DATE',
       });
     }
+    const resolvedBranchId = await this.branches.resolveBranchId(branchId);
     await this.bookings.sweepExpiredHolds(new Date());
     const [window, tables, dayBookings] = await Promise.all([
-      this.schedule.getDayWindow(date),
-      this.tables.listActive(),
-      this.bookings.listForDay(date),
+      this.schedule.getDayWindowForBranch(date, resolvedBranchId),
+      this.tables.listActive(resolvedBranchId),
+      this.bookings.listForDay(date, resolvedBranchId),
     ]);
     const byTable = new Map<string, BookingWithRelations[]>();
     for (const booking of dayBookings) {
@@ -308,6 +390,7 @@ export class BookingsService {
     }
     return {
       date,
+      branchId: resolvedBranchId,
       timezone: 'Asia/Kathmandu',
       window: window as DayWindowDto,
       tables: tables.map((table) => ({
@@ -343,6 +426,7 @@ export class BookingsService {
       skip,
       take,
       customerId,
+      branchId: query.branchId,
       tableId: query.tableId,
       status: query.status,
       source: query.source,
@@ -415,6 +499,11 @@ export class BookingsService {
     }
 
     const wasConfirmed = booking.status === BookingStatus.CONFIRMED;
+    const freedPrimary = await this.tables.findById(booking.tableId);
+    const freedCapacity =
+      (freedPrimary?.capacity ?? 0) +
+      booking.joinedTables.reduce((sum, row) => sum + row.table.capacity, 0);
+    const freedBranchId = freedPrimary?.branchId;
     const cancelled = await this.bookings.cancelBooking(
       id,
       actor.id,
@@ -434,6 +523,22 @@ export class BookingsService {
       await this.safeEnqueue(() =>
         this.notifications.enqueueBookingCancellation(id),
       );
+    }
+    if (freedBranchId) {
+      try {
+        await this.waitlist.notifyForFreedSlot({
+          branchId: freedBranchId,
+          startsAt: cancelled.startsAt,
+          endsAt: cancelled.endsAt,
+          capacity: freedCapacity,
+        });
+      } catch (error) {
+        this.logger.error(
+          `Failed to notify waitlist after cancelling ${id}: ${
+            error instanceof Error ? error.message : 'unknown error'
+          }`,
+        );
+      }
     }
     return cancelled;
   }
@@ -511,7 +616,7 @@ export class BookingsService {
   private async assertTableFits(
     tableId: string,
     partySize: number,
-  ): Promise<void> {
+  ): Promise<Table> {
     const table = await this.tables.findById(tableId);
     if (!table) {
       throw new NotFoundException('Table not found', {
@@ -529,6 +634,55 @@ export class BookingsService {
         { errorCode: 'PARTY_TOO_LARGE' },
       );
     }
+    return table;
+  }
+
+  /**
+   * Resolves the table(s) for a booking. Keeps an explicit table as-is;
+   * otherwise auto-assigns one table, or joined tables for a large party.
+   */
+  private async resolveTables(params: {
+    tableId?: string;
+    branchId?: string;
+    startsAt: Date;
+    endsAt: Date;
+    partySize: number;
+    now: Date;
+  }): Promise<{
+    tableId: string;
+    extraTableIds: string[];
+    branchId: string;
+  }> {
+    if (params.tableId) {
+      const table = await this.assertTableFits(
+        params.tableId,
+        params.partySize,
+      );
+      return {
+        tableId: table.id,
+        extraTableIds: [],
+        branchId: table.branchId,
+      };
+    }
+    const branchId = await this.branches.resolveBranchId(params.branchId);
+    const assignment = await this.tablesService.findAssignmentInBranch({
+      branchId,
+      startsAt: params.startsAt,
+      endsAt: params.endsAt,
+      partySize: params.partySize,
+      now: params.now,
+    });
+    if (!assignment || assignment.length === 0) {
+      throw new ConflictException(
+        'No table is available for that time slot',
+        { errorCode: 'NO_TABLE_AVAILABLE' },
+      );
+    }
+    return {
+      tableId: assignment[0].id,
+      extraTableIds: assignment.slice(1).map((table) => table.id),
+      branchId,
+    };
   }
 
   private assertBookingWindow(startsAt: Date, endsAt: Date, now: Date): void {

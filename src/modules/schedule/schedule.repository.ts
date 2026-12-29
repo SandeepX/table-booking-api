@@ -21,24 +21,37 @@ export interface HolidayInput {
 export class ScheduleRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  listHours(): Promise<OpeningHour[]> {
-    return this.prisma.openingHour.findMany({ orderBy: { dayOfWeek: 'asc' } });
+  listHours(branchId: string): Promise<OpeningHour[]> {
+    return this.prisma.openingHour.findMany({
+      where: { branchId },
+      orderBy: { dayOfWeek: 'asc' },
+    });
   }
 
-  listHolidays(): Promise<Holiday[]> {
-    return this.prisma.holiday.findMany({ orderBy: { date: 'asc' } });
+  listHolidays(branchId: string): Promise<Holiday[]> {
+    return this.prisma.holiday.findMany({
+      where: { branchId },
+      orderBy: { date: 'asc' },
+    });
   }
 
-  findHoliday(date: string): Promise<Holiday | null> {
-    return this.prisma.holiday.findUnique({ where: { date } });
+  findHoliday(branchId: string, date: string): Promise<Holiday | null> {
+    return this.prisma.holiday.findUnique({
+      where: { branchId_date: { branchId, date } },
+    });
   }
 
-  async replaceHours(hours: OpeningHourInput[]): Promise<OpeningHour[]> {
+  async replaceHours(
+    branchId: string,
+    hours: OpeningHourInput[],
+  ): Promise<OpeningHour[]> {
     await this.prisma.$transaction(
       hours.map((hour) =>
         this.prisma.openingHour.upsert({
-          where: { dayOfWeek: hour.dayOfWeek },
-          create: hour,
+          where: {
+            branchId_dayOfWeek: { branchId, dayOfWeek: hour.dayOfWeek },
+          },
+          create: { ...hour, branchId },
           update: {
             openMinute: hour.openMinute,
             closeMinute: hour.closeMinute,
@@ -47,15 +60,17 @@ export class ScheduleRepository {
         }),
       ),
     );
-    return this.listHours();
+    return this.listHours(branchId);
   }
 
-  createHoliday(data: HolidayInput): Promise<Holiday> {
-    return this.prisma.holiday.create({ data });
+  createHoliday(branchId: string, data: HolidayInput): Promise<Holiday> {
+    return this.prisma.holiday.create({ data: { ...data, branchId } });
   }
 
-  async deleteHoliday(date: string): Promise<boolean> {
-    const result = await this.prisma.holiday.deleteMany({ where: { date } });
+  async deleteHoliday(branchId: string, date: string): Promise<boolean> {
+    const result = await this.prisma.holiday.deleteMany({
+      where: { branchId, date },
+    });
     return result.count > 0;
   }
 }

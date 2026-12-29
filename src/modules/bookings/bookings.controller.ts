@@ -104,7 +104,7 @@ export class BookingsController {
   @ApiForbiddenResponse()
   @ApiBadRequestResponse()
   dayView(@Query() query: DayViewQueryDto): Promise<DayViewResponseDto> {
-    return this.bookingsService.dayView(query.date);
+    return this.bookingsService.dayView(query.date, query.branchId);
   }
 
   @Get(':id')

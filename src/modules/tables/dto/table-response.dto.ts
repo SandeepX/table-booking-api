@@ -50,4 +50,12 @@ export class TableAvailabilityResponseDto {
     description: 'Active tables with enough capacity and no blocking overlap',
   })
   tables!: TableResponseDto[];
+
+  @ApiProperty({
+    type: [TableResponseDto],
+    nullable: true,
+    description:
+      'Suggested automatic assignment: one table, or joined tables for a large group',
+  })
+  assignment!: TableResponseDto[] | null;
 }

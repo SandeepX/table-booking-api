@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { formatMinute, nptWallClock } from '../../common/utils/npt-time';
 import { Holiday, OpeningHour } from '../../generated/prisma/client';
+import { BranchesService } from '../branches/branches.service';
 import { CreateHolidayDto, OpeningHourDto } from './dto/schedule.dto';
 import { ScheduleRepository } from './schedule.repository';
 
@@ -26,19 +27,25 @@ const WEEKDAY_NAMES = [
 
 @Injectable()
 export class ScheduleService {
-  constructor(private readonly schedule: ScheduleRepository) {}
+  constructor(
+    private readonly schedule: ScheduleRepository,
+    private readonly branches: BranchesService,
+  ) {}
 
-  async getSchedule(): Promise<{
+  async getSchedule(branchId?: string): Promise<{
+    branchId: string;
     timezone: string;
     utcOffset: string;
     hours: OpeningHour[];
     holidays: Holiday[];
   }> {
+    const resolvedBranchId = await this.branches.resolveBranchId(branchId);
     const [hours, holidays] = await Promise.all([
-      this.schedule.listHours(),
-      this.schedule.listHolidays(),
+      this.schedule.listHours(resolvedBranchId),
+      this.schedule.listHolidays(resolvedBranchId),
     ]);
     return {
+      branchId: resolvedBranchId,
       timezone: 'Asia/Kathmandu',
       utcOffset: '+05:45',
       hours,
@@ -46,7 +53,11 @@ export class ScheduleService {
     };
   }
 
-  async updateHours(hours: OpeningHourDto[]): Promise<OpeningHour[]> {
+  async updateHours(
+    hours: OpeningHourDto[],
+    branchId?: string,
+  ): Promise<OpeningHour[]> {
+    const resolvedBranchId = await this.branches.resolveBranchId(branchId);
     const days = new Set(hours.map((hour) => hour.dayOfWeek));
     if (days.size !== 7) {
       throw new BadRequestException('Provide exactly one entry for each weekday', {
@@ -61,10 +72,14 @@ export class ScheduleService {
         );
       }
     }
-    return this.schedule.replaceHours(hours);
+    return this.schedule.replaceHours(resolvedBranchId, hours);
   }
 
-  async createHoliday(dto: CreateHolidayDto): Promise<Holiday> {
+  async createHoliday(
+    dto: CreateHolidayDto,
+    branchId?: string,
+  ): Promise<Holiday> {
+    const resolvedBranchId = await this.branches.resolveBranchId(branchId);
     const parsed = new Date(`${dto.date}T00:00:00.000Z`);
     if (
       Number.isNaN(parsed.getTime()) ||
@@ -96,7 +111,7 @@ export class ScheduleService {
         errorCode: 'INVALID_SCHEDULE',
       });
     }
-    return this.schedule.createHoliday({
+    return this.schedule.createHoliday(resolvedBranchId, {
       date: dto.date,
       name: dto.name,
       isClosed: dto.isClosed,
@@ -105,8 +120,9 @@ export class ScheduleService {
     });
   }
 
-  async deleteHoliday(date: string): Promise<void> {
-    const deleted = await this.schedule.deleteHoliday(date);
+  async deleteHoliday(date: string, branchId?: string): Promise<void> {
+    const resolvedBranchId = await this.branches.resolveBranchId(branchId);
+    const deleted = await this.schedule.deleteHoliday(resolvedBranchId, date);
     if (!deleted) {
       throw new NotFoundException('Holiday not found', {
         errorCode: 'HOLIDAY_NOT_FOUND',
@@ -115,10 +131,19 @@ export class ScheduleService {
   }
 
   /** Resolves the effective operating window for an NPT calendar date. */
-  async getDayWindow(date: string): Promise<DayWindow> {
+  async getDayWindow(date: string, branchId?: string): Promise<DayWindow> {
+    const resolvedBranchId = await this.branches.resolveBranchId(branchId);
+    return this.getDayWindowForBranch(date, resolvedBranchId);
+  }
+
+  /** Same as getDayWindow, with an already resolved branch id. */
+  async getDayWindowForBranch(
+    date: string,
+    branchId: string,
+  ): Promise<DayWindow> {
     const [hours, holiday] = await Promise.all([
-      this.schedule.listHours(),
-      this.schedule.findHoliday(date),
+      this.schedule.listHours(branchId),
+      this.schedule.findHoliday(branchId, date),
     ]);
     if (holiday) {
       return {
@@ -156,10 +181,28 @@ export class ScheduleService {
    * Rejects bookings outside opening hours or on closed days/holidays.
    * Both start and end must fall within the same NPT day's operating window.
    */
-  async assertOpenForBooking(startsAt: Date, endsAt: Date): Promise<DayWindow> {
+  async assertOpenForBooking(
+    startsAt: Date,
+    endsAt: Date,
+    branchId?: string,
+  ): Promise<DayWindow> {
+    const resolvedBranchId = await this.branches.resolveBranchId(branchId);
+    return this.assertOpenForBookingInBranch(
+      startsAt,
+      endsAt,
+      resolvedBranchId,
+    );
+  }
+
+  /** Same as assertOpenForBooking, with an already resolved branch id. */
+  async assertOpenForBookingInBranch(
+    startsAt: Date,
+    endsAt: Date,
+    branchId: string,
+  ): Promise<DayWindow> {
     const start = nptWallClock(startsAt);
     const end = nptWallClock(endsAt);
-    const window = await this.getDayWindow(start.date);
+    const window = await this.getDayWindowForBranch(start.date, branchId);
 
     if (window.isClosed || window.openMinute === null || window.closeMinute === null) {
       throw new BadRequestException(

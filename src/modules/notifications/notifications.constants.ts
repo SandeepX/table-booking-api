@@ -6,6 +6,7 @@ export const BOOKING_CANCELLATION_JOB = 'booking-cancellation';
 export const BOOKING_RESCHEDULE_JOB = 'booking-reschedule';
 export const EMAIL_VERIFICATION_JOB = 'email-verification';
 export const PASSWORD_RESET_JOB = 'password-reset';
+export const WAITLIST_OPENING_JOB = 'waitlist-opening';
 
 export interface BookingNotificationJobData {
   bookingId: string;
@@ -17,7 +18,17 @@ export interface AuthEmailJobData {
   token: string;
 }
 
-export type NotificationJobData = BookingNotificationJobData | AuthEmailJobData;
+export interface WaitlistOpeningJobData {
+  to: string;
+  name: string;
+  startsAt: string;
+  partySize: number;
+}
+
+export type NotificationJobData =
+  | BookingNotificationJobData
+  | AuthEmailJobData
+  | WaitlistOpeningJobData;
 
 /**
  * Stable job ids allow duplicate enqueues to be deduplicated.

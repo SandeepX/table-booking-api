@@ -1,6 +1,6 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { Matches } from 'class-validator';
+import { IsOptional, IsUUID, Matches } from 'class-validator';
 import { BookingWithRelations } from '../bookings.repository';
 import { BookingResponseDto } from './booking-response.dto';
 
@@ -9,6 +9,14 @@ export class DayViewQueryDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'date must be YYYY-MM-DD' })
   date!: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Branch to show; defaults to the main branch',
+  })
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
 }
 
 export class DayWindowDto {
@@ -51,6 +59,9 @@ export class DayTableTimelineDto {
 export class DayViewResponseDto {
   @ApiProperty({ example: '2026-12-30' })
   date!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  branchId!: string;
 
   @ApiProperty({ example: 'Asia/Kathmandu' })
   timezone!: string;

@@ -5,6 +5,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -15,6 +16,14 @@ const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
 export class TableAvailabilityQueryDto {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Branch to search; defaults to the main branch',
+  })
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+
   @ApiProperty({
     example: '2026-12-30T18:00:00.000Z',
     format: 'date-time',

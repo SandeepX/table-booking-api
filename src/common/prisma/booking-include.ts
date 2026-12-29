@@ -1,8 +1,31 @@
 import { Prisma } from '../../generated/prisma/client';
 
 export const BOOKING_INCLUDE = {
-  table: { select: { id: true, name: true, capacity: true, area: true } },
+  table: {
+    select: { id: true, name: true, capacity: true, area: true, branchId: true },
+  },
+  joinedTables: {
+    select: {
+      table: { select: { id: true, name: true, capacity: true, area: true } },
+    },
+  },
   customer: { select: { id: true, name: true, email: true, phone: true } },
+  items: {
+    select: {
+      id: true,
+      menuItemId: true,
+      quantity: true,
+      unitPricePaisa: true,
+      notes: true,
+      menuItem: {
+        select: { id: true, name: true, category: true, pricePaisa: true },
+      },
+    },
+    orderBy: { createdAt: 'asc' },
+  },
+  review: {
+    select: { id: true, rating: true, comment: true, createdAt: true },
+  },
   payments: {
     select: {
       id: true,

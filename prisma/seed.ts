@@ -69,7 +69,21 @@ async function seedUsers(): Promise<void> {
   }
 }
 
-async function seedTables(): Promise<void> {
+async function seedBranches(): Promise<string> {
+  const main = await prisma.branch.upsert({
+    where: { name: 'Main Branch' },
+    create: {
+      name: 'Main Branch',
+      address: 'Kathmandu',
+      isActive: true,
+    },
+    update: { isActive: true },
+  });
+  console.log(`seeded branch: ${main.name} (${main.id})`);
+  return main.id;
+}
+
+async function seedTables(branchId: string): Promise<void> {
   const tables = [
     { name: 'T1', capacity: 2, area: 'Indoor' },
     { name: 'T2', capacity: 2, area: 'Indoor' },
@@ -82,17 +96,47 @@ async function seedTables(): Promise<void> {
 
   for (const table of tables) {
     await prisma.table.upsert({
-      where: { name: table.name },
-      create: table,
+      where: { branchId_name: { branchId, name: table.name } },
+      create: { ...table, branchId },
       update: { capacity: table.capacity, area: table.area, isActive: true },
     });
   }
   console.log(`seeded ${tables.length} tables`);
 }
 
+async function seedMenu(branchId: string): Promise<void> {
+  const items = [
+    { name: 'Chicken Momo', category: 'Starters', pricePaisa: 35000 },
+    { name: 'Veg Momo', category: 'Starters', pricePaisa: 28000 },
+    { name: 'Dal Bhat Thali', category: 'Mains', pricePaisa: 55000 },
+    { name: 'Chicken Sekuwa', category: 'Mains', pricePaisa: 75000 },
+    { name: 'Paneer Tikka', category: 'Mains', pricePaisa: 62000 },
+    { name: 'Gulab Jamun', category: 'Desserts', pricePaisa: 18000 },
+    { name: 'Masala Tea', category: 'Drinks', pricePaisa: 8000 },
+    { name: 'Sweet Lassi', category: 'Drinks', pricePaisa: 15000 },
+  ];
+
+  for (const item of items) {
+    const existing = await prisma.menuItem.findFirst({
+      where: { branchId, name: item.name },
+    });
+    if (existing) {
+      await prisma.menuItem.update({
+        where: { id: existing.id },
+        data: { ...item, isAvailable: true, isActive: true },
+      });
+    } else {
+      await prisma.menuItem.create({ data: { ...item, branchId } });
+    }
+  }
+  console.log(`seeded ${items.length} menu items`);
+}
+
 async function main(): Promise<void> {
   await seedUsers();
-  await seedTables();
+  const branchId = await seedBranches();
+  await seedTables(branchId);
+  await seedMenu(branchId);
 }
 
 main()

@@ -72,9 +72,22 @@ export class CreateManualBookingDto {
   @IsUUID()
   customerId?: string;
 
-  @ApiProperty({ format: 'uuid', description: 'Table to reserve' })
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'Table to reserve. Omit it to let the server auto-assign a table or joined tables for the party',
+  })
+  @IsOptional()
   @IsUUID()
-  tableId!: string;
+  tableId?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Branch for automatic table assignment; defaults to the main branch',
+  })
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
 
   @ApiProperty({ example: '2026-12-30T12:15:00.000Z', format: 'date-time' })
   @IsDateString()

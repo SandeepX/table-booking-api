@@ -21,6 +21,57 @@ export type RefundStatus = 'NONE' | 'PENDING' | 'NOT_ELIGIBLE' | 'REFUNDED';
 
 export type RefundStatusFilter = 'PENDING' | 'REFUNDED' | 'NOT_ELIGIBLE' | 'ALL';
 
+export type WaitlistStatus =
+  | 'WAITING'
+  | 'NOTIFIED'
+  | 'SEATED'
+  | 'CANCELLED'
+  | 'EXPIRED';
+
+export type BookingSource = 'ONLINE' | 'WALK_IN' | 'PHONE';
+
+export interface Branch {
+  id: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MenuItem {
+  id: string;
+  branchId: string;
+  name: string;
+  description: string | null;
+  category: string;
+  pricePaisa: number;
+  isAvailable: boolean;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WaitlistEntry {
+  id: string;
+  branchId: string;
+  branch?: { id: string; name: string };
+  customerId: string | null;
+  customer?: { id: string; name: string; email: string; phone: string | null } | null;
+  guestName: string | null;
+  guestPhone: string | null;
+  guestEmail: string | null;
+  partySize: number;
+  startsAt: string;
+  endsAt: string;
+  status: WaitlistStatus;
+  notifiedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface User {
   id: string;
   email: string;
@@ -57,6 +108,7 @@ export interface Page<T> {
 
 export interface Table {
   id: string;
+  branchId?: string;
   name: string;
   capacity: number;
   area: string | null;
@@ -70,15 +122,48 @@ export interface AvailabilityResponse {
   endsAt: string;
   partySize: number;
   area: string | null;
+  branchId?: string;
   tables: Table[];
+  assignment: Table[] | null;
+}
+
+export interface BookingTableSummary {
+  id: string;
+  name: string;
+  capacity: number;
+  area: string | null;
+  branchId?: string;
+}
+
+export interface BookingItem {
+  id: string;
+  menuItemId: string;
+  quantity: number;
+  unitPricePaisa: number;
+  notes: string | null;
+  menuItem: { id: string; name: string; category: string; pricePaisa: number };
+}
+
+export interface BookingReview {
+  id: string;
+  rating: number;
+  comment: string | null;
+  createdAt: string;
 }
 
 export interface Booking {
   id: string;
-  customerId: string;
-  customer: { id: string; name: string; email: string };
+  customerId: string | null;
+  customer: { id: string; name: string; email: string; phone?: string | null } | null;
+  source?: BookingSource;
+  guestName?: string | null;
+  guestPhone?: string | null;
+  guestEmail?: string | null;
   tableId: string;
-  table: { id: string; name: string; capacity: number; area: string | null };
+  table: BookingTableSummary;
+  joinedTables?: { table: BookingTableSummary }[];
+  items?: BookingItem[];
+  review?: BookingReview | null;
   startsAt: string;
   endsAt: string;
   partySize: number;
@@ -86,6 +171,8 @@ export interface Booking {
   depositAmountPaisa: number;
   paymentDueAt: string | null;
   notes: string | null;
+  checkedInAt?: string | null;
+  seatedAt?: string | null;
   cancelledAt: string | null;
   cancelledById: string | null;
   cancellationReason: string | null;
@@ -175,6 +262,65 @@ export interface PaymentNextAction {
 
 export interface InitiatePaymentResponse extends Payment {
   nextAction: PaymentNextAction;
+}
+
+export interface AnalyticsDailyPoint {
+  date: string;
+  bookings: number;
+  completed: number;
+  noShow: number;
+  cancelled: number;
+  revenuePaisa: number;
+}
+
+export interface AnalyticsSummary {
+  branchId: string;
+  from: string;
+  to: string;
+  totalBookings: number;
+  confirmedBookings: number;
+  completedBookings: number;
+  cancelledBookings: number;
+  expiredBookings: number;
+  noShowBookings: number;
+  noShowRate: number;
+  occupancyRate: number;
+  bookedTableMinutes: number;
+  openTableMinutes: number;
+  paidPaisa: number;
+  refundedPaisa: number;
+  netRevenuePaisa: number;
+  averageRating: number | null;
+  reviewCount: number;
+  waitlistJoined: number;
+  waitlistNotified: number;
+  waitlistSeated: number;
+  daily: AnalyticsDailyPoint[];
+}
+
+export interface DayWindow {
+  date: string;
+  isClosed: boolean;
+  openMinute: number | null;
+  closeMinute: number | null;
+  label: string;
+  holidayName: string | null;
+}
+
+export interface DayTableTimeline {
+  id: string;
+  name: string;
+  capacity: number;
+  area: string | null;
+  bookings: Booking[];
+}
+
+export interface DayViewResponse {
+  date: string;
+  branchId: string;
+  timezone: string;
+  window: DayWindow;
+  tables: DayTableTimeline[];
 }
 
 export interface ApiErrorBody {

@@ -225,6 +225,38 @@ export class MailService {
     await this.deliver({ to, subject, text, html, label: 'email verification' });
   }
 
+  async sendWaitlistOpening(
+    to: string,
+    name: string,
+    startsAt: Date,
+    partySize: number,
+  ): Promise<void> {
+    const when = formatNpt(startsAt);
+    const link = `${this.frontendUrl}/`;
+    const subject = `A table just opened up: ${when}`;
+    const text = [
+      `Hi ${name},`,
+      '',
+      `Good news. A table is now free for ${partySize} ${partySize === 1 ? 'guest' : 'guests'} around ${when} (Nepal time).`,
+      '',
+      `Book it now before someone else takes it: ${link}`,
+      '',
+      'This offer is held for 30 minutes. After that, the next guest on the waitlist is notified.',
+      '',
+      'Aangan',
+    ].join('\n');
+    const html = `
+      <div style="font-family: Arial, Helvetica, sans-serif; line-height: 1.5; color: #1f2937;">
+        <p>Hi ${escapeHtml(name)},</p>
+        <p>Good news. A table is now free for ${partySize} ${partySize === 1 ? 'guest' : 'guests'} around <strong>${escapeHtml(when)}</strong> (Nepal time).</p>
+        <p><a href="${escapeHtml(link)}">Book it now</a> before someone else takes it.</p>
+        <p>This offer is held for 30 minutes. After that, the next guest on the waitlist is notified.</p>
+        <p>Aangan</p>
+      </div>
+    `.trim();
+    await this.deliver({ to, subject, text, html, label: 'waitlist opening' });
+  }
+
   async sendPasswordReset(
     to: string,
     name: string,

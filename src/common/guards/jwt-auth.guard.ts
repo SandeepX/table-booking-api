@@ -57,9 +57,27 @@ export class JwtAuthGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (isPublic) return true;
-
     const request = context.switchToHttp().getRequest<AppRequest>();
+    if (isPublic) {
+      // Best effort: attach the user on public routes when a valid token is sent.
+      const publicToken = extractBearerToken(request.headers.authorization);
+      if (publicToken) {
+        try {
+          const payload = await this.jwtService.verifyAsync(publicToken);
+          if (isAccessTokenPayload(payload)) {
+            request.user = {
+              id: payload.sub,
+              email: payload.email,
+              role: payload.role,
+            };
+          }
+        } catch {
+          // Invalid tokens are ignored on public routes.
+        }
+      }
+      return true;
+    }
+
     const token = extractBearerToken(request.headers.authorization);
     if (!token) {
       throw new UnauthorizedException('Missing bearer token', {

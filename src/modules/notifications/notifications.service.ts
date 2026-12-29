@@ -11,6 +11,8 @@ import {
   NOTIFICATIONS_QUEUE,
   NotificationJobData,
   PASSWORD_RESET_JOB,
+  WAITLIST_OPENING_JOB,
+  WaitlistOpeningJobData,
   bookingConfirmationJobId,
   bookingReminderJobId,
 } from './notifications.constants';
@@ -120,5 +122,12 @@ export class NotificationsService {
       { to, name, token },
       JOB_OPTIONS,
     );
+  }
+
+  /** Tells a waitlisted guest that a table opened up for their slot. */
+  async enqueueWaitlistOpening(
+    payload: WaitlistOpeningJobData,
+  ): Promise<void> {
+    await this.notificationsQueue.add(WAITLIST_OPENING_JOB, payload, JOB_OPTIONS);
   }
 }

@@ -14,6 +14,7 @@ import {
   NOTIFICATIONS_QUEUE,
   NotificationJobData,
   PASSWORD_RESET_JOB,
+  WAITLIST_OPENING_JOB,
 } from './notifications.constants';
 
 @Processor(NOTIFICATIONS_QUEUE)
@@ -29,6 +30,21 @@ export class NotificationsProcessor extends WorkerHost {
 
   async process(job: Job<NotificationJobData>): Promise<void> {
     const data = job.data;
+    if (job.name === WAITLIST_OPENING_JOB) {
+      const { to, name, startsAt, partySize } = data as {
+        to: string;
+        name: string;
+        startsAt: string;
+        partySize: number;
+      };
+      await this.mail.sendWaitlistOpening(
+        to,
+        name,
+        new Date(startsAt),
+        partySize,
+      );
+      return;
+    }
     if (job.name === EMAIL_VERIFICATION_JOB || job.name === PASSWORD_RESET_JOB) {
       const { to, name, token } = data as { to: string; name: string; token: string };
       if (job.name === EMAIL_VERIFICATION_JOB) {
