@@ -14,7 +14,11 @@ import {
   PaymentGatewayError,
 } from '../src/modules/payments/payment-gateway.client';
 import { esewaHmac } from '../src/modules/payments/payment-signature.util';
-import { createTestApp, resetDatabase } from './helpers/test-app';
+import {
+  createTestApp,
+  DEFAULT_BRANCH_ID,
+  resetDatabase,
+} from './helpers/test-app';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -168,13 +172,14 @@ describe('Payments & Notifications (e2e)', () => {
     const user = await register(email, 'Staff User');
     const updated = await prisma.user.update({
       where: { id: user.id },
-      data: { role: Role.STAFF },
+      data: { role: Role.STAFF, branchId: DEFAULT_BRANCH_ID },
     });
     const token = await jwtService.signAsync(
       {
         sub: updated.id,
         email: updated.email,
         role: updated.role,
+        branchId: updated.branchId,
         type: 'access',
       },
       { expiresIn: 900 },
@@ -194,7 +199,17 @@ describe('Payments & Notifications (e2e)', () => {
     offsetHours = 24,
     partySize = 2,
   ) {
-    const startsAt = new Date(Date.now() + offsetHours * HOUR);
+    // Anchor at 10:00 Nepal time a few days ahead so offsets 24/28/32/36h
+    // stay inside one operating day whatever the wall clock says.
+    const NPT_OFFSET = 345 * 60 * 1000;
+    const nptNow = new Date(Date.now() + NPT_OFFSET);
+    const utcMidnight = Date.UTC(
+      nptNow.getUTCFullYear(),
+      nptNow.getUTCMonth(),
+      nptNow.getUTCDate() + 5,
+    );
+    const base = new Date(utcMidnight - NPT_OFFSET + 10 * HOUR);
+    const startsAt = new Date(base.getTime() + offsetHours * HOUR);
     const endsAt = new Date(startsAt.getTime() + 2 * HOUR);
     const response = await api()
       .post('/api/v1/bookings')
@@ -359,9 +374,9 @@ describe('Payments & Notifications (e2e)', () => {
     // Confirmation email is delivered asynchronously.
     const mail = await waitForBookingEmail(booking.id);
     expect(mail.to).toBe('customer@example.com');
-    expect(mail.subject).toContain('Booking confirmed: T1');
+    expect(mail.subject).toContain('Your table booking is confirmed: T1');
     expect(mail.text).toContain('Party size: 2');
-    expect(mail.text).toContain('Deposit paid: NPR 1,000.00');
+    expect(mail.text).toContain('Deposit: NPR 1,000.00');
     expect(mail.text).toContain('Window');
 
     // Callback replay is idempotent: success redirect, no second email.
@@ -612,7 +627,7 @@ describe('Payments & Notifications (e2e)', () => {
       (await prisma.booking.findUnique({ where: { id: booking1.id } }))
         ?.status,
     ).toBe(BookingStatus.PENDING_PAYMENT);
-    expect(mailService.sentMessages).toHaveLength(0);
+    expect(mailService.sentMessages.filter((m) => !m.subject.includes('Verify'))).toHaveLength(0);
 
     const malformed = await api()
       .get('/api/v1/payments/callbacks/esewa')
@@ -791,7 +806,7 @@ describe('Payments & Notifications (e2e)', () => {
     ).toBe(0);
 
     await sleep(300);
-    expect(mailService.sentMessages).toHaveLength(0);
+    expect(mailService.sentMessages.filter((m) => !m.subject.includes('Verify'))).toHaveLength(0);
   });
 
   it('Khalti: initiates via API, ignores client callback status, verifies with lookup and handles failures', async () => {

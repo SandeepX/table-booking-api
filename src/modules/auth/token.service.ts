@@ -21,6 +21,7 @@ interface AccessTokenClaims {
   sub: string;
   email: string;
   role: User['role'];
+  branchId: string | null;
   type: 'access';
 }
 
@@ -156,6 +157,7 @@ export class TokenService {
       sub: user.id,
       email: user.email,
       role: user.role,
+      branchId: user.branchId ?? null,
       type: 'access',
     };
     return this.jwtService.signAsync(payload, {

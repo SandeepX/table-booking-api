@@ -16,6 +16,7 @@ interface AccessTokenPayload {
   sub: string;
   email: string;
   role: AppRole;
+  branchId?: string | null;
   type: 'access';
   exp?: number;
 }
@@ -30,6 +31,9 @@ function isAccessTokenPayload(value: unknown): value is AccessTokenPayload {
     typeof payload.email === 'string' &&
     typeof payload.role === 'string' &&
     ROLES.includes(payload.role as AppRole) &&
+    (payload.branchId === undefined ||
+      payload.branchId === null ||
+      typeof payload.branchId === 'string') &&
     payload.type === 'access' &&
     typeof payload.exp === 'number'
   );
@@ -57,9 +61,28 @@ export class JwtAuthGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (isPublic) return true;
-
     const request = context.switchToHttp().getRequest<AppRequest>();
+    if (isPublic) {
+      // Best effort: attach the user on public routes when a valid token is sent.
+      const publicToken = extractBearerToken(request.headers.authorization);
+      if (publicToken) {
+        try {
+          const payload = await this.jwtService.verifyAsync(publicToken);
+          if (isAccessTokenPayload(payload)) {
+            request.user = {
+              id: payload.sub,
+              email: payload.email,
+              role: payload.role,
+              branchId: payload.branchId ?? null,
+            };
+          }
+        } catch {
+          // Invalid tokens are ignored on public routes.
+        }
+      }
+      return true;
+    }
+
     const token = extractBearerToken(request.headers.authorization);
     if (!token) {
       throw new UnauthorizedException('Missing bearer token', {
@@ -86,6 +109,7 @@ export class JwtAuthGuard implements CanActivate {
       id: payload.sub,
       email: payload.email,
       role: payload.role,
+      branchId: payload.branchId ?? null,
     };
     return true;
   }

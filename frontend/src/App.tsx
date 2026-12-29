@@ -2,11 +2,17 @@ import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './auth/AuthContext';
 import { Layout } from './components/Layout';
 import { RequireAuth, RequireRole } from './components/RequireAuth';
+import { AnalyticsPage } from './pages/AnalyticsPage';
 import { BookingsPage } from './pages/BookingsPage';
+import { BranchesAdminPage } from './pages/BranchesAdminPage';
+import { DayViewPage } from './pages/DayViewPage';
 import { HomePage } from './pages/HomePage';
+import { MenuAdminPage } from './pages/MenuAdminPage';
+import { WaitlistPage } from './pages/WaitlistPage';
 import { LoginPage } from './pages/LoginPage';
 import { PaymentResultPage } from './pages/PaymentResultPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { RefundsPage } from './pages/RefundsPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { TablesAdminPage } from './pages/TablesAdminPage';
 import { UsersAdminPage } from './pages/UsersAdminPage';
@@ -55,10 +61,58 @@ export default function App() {
               }
             />
             <Route
+              path="/waitlist"
+              element={
+                <RequireAuth>
+                  <WaitlistPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/day"
+              element={
+                <RequireRole roles={['STAFF', 'ADMIN']}>
+                  <DayViewPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/analytics"
+              element={
+                <RequireRole roles={['STAFF', 'ADMIN']}>
+                  <AnalyticsPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/refunds"
+              element={
+                <RequireRole roles={['STAFF', 'ADMIN']}>
+                  <RefundsPage />
+                </RequireRole>
+              }
+            />
+            <Route
               path="/admin/tables"
               element={
                 <RequireRole roles={['ADMIN']}>
                   <TablesAdminPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/menu"
+              element={
+                <RequireRole roles={['ADMIN']}>
+                  <MenuAdminPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/branches"
+              element={
+                <RequireRole roles={['ADMIN']}>
+                  <BranchesAdminPage />
                 </RequireRole>
               }
             />

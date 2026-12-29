@@ -4,6 +4,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -21,6 +22,14 @@ export const trimToNull = ({ value }: { value: unknown }) => {
 };
 
 export class CreateTableDto {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Branch that owns the table; defaults to the main branch',
+  })
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+
   @ApiProperty({ example: 'T8', minLength: 2, maxLength: 50 })
   @Transform(trim)
   @IsString()

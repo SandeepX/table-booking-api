@@ -41,23 +41,116 @@ enum PaymentStatus {
   CANCELLED
 }
 
+enum RefundStatus {
+  NONE
+  PENDING
+  NOT_ELIGIBLE
+  REFUNDED
+}
+
+enum BookingSource {
+  ONLINE
+  WALK_IN
+  PHONE
+}
+
+enum AuthTokenType {
+  PASSWORD_RESET
+  EMAIL_VERIFICATION
+}
+
+enum WaitlistStatus {
+  WAITING
+  NOTIFIED
+  SEATED
+  CANCELLED
+  EXPIRED
+}
+
+model Branch {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique @db.VarChar(120)
+  address   String?  @db.VarChar(200)
+  phone     String?  @db.VarChar(20)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  tables          Table[]
+  openingHours    OpeningHour[]
+  holidays        Holiday[]
+  menuItems       MenuItem[]
+  waitlistEntries WaitlistEntry[]
+  staffUsers      User[]
+}
+
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  email        String   @unique
-  passwordHash String?
-  googleId     String?  @unique
-  name         String
-  phone        String?
-  role         Role     @default(CUSTOMER)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  id             String    @id @default(uuid()) @db.Uuid
+  email          String    @unique
+  passwordHash   String?
+  googleId       String?   @unique
+  name           String
+  phone          String?
+  role           Role      @default(CUSTOMER)
+  /** Home branch for STAFF accounts; null for customers/admins (all branches). */
+  branchId       String?   @db.Uuid
+  branch         Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  isActive       Boolean   @default(true)
+  emailVerifiedAt DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @db.Timestamptz(3)
 
   refreshTokens     RefreshToken[]
+  authTokens        AuthToken[]
   bookings          Booking[] @relation("CustomerBookings")
   cancelledBookings Booking[] @relation("CancelledBookings")
+  refundedPayments  Payment[] @relation("RefundedPayments")
+  waitlistEntries   WaitlistEntry[]
+  reviews           Review[]
 
   @@index([role])
+  @@index([branchId])
+}
+
+model AuthToken {
+  id        String        @id @default(uuid()) @db.Uuid
+  type      AuthTokenType
+  tokenHash String        @unique @db.VarChar(64)
+  userId    String        @db.Uuid
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime      @db.Timestamptz(3)
+  usedAt    DateTime?     @db.Timestamptz(3)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, type])
+  @@index([expiresAt])
+}
+
+/** Weekly operating hours per branch in restaurant local time (Asia/Kathmandu, UTC+05:45). */
+model OpeningHour {
+  branchId    String   @db.Uuid
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  dayOfWeek   Int
+  openMinute  Int
+  closeMinute Int
+  isClosed    Boolean  @default(false)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@id([branchId, dayOfWeek])
+}
+
+/** Date-specific closures or special hours; `date` is an NPT wall-date (YYYY-MM-DD). */
+model Holiday {
+  branchId    String   @db.Uuid
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  date        String   @db.VarChar(10)
+  name        String   @db.VarChar(120)
+  isClosed    Boolean  @default(true)
+  openMinute  Int?
+  closeMinute Int?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([branchId, date])
 }
 
 model RefreshToken {
@@ -77,7 +170,9 @@ model RefreshToken {
 
 model Table {
   id        String   @id @default(uuid()) @db.Uuid
-  name      String   @unique
+  branchId  String   @default("00000000-0000-4000-8000-000000000001") @db.Uuid
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  name      String
   capacity  Int
   area      String?
   isActive  Boolean  @default(true)
@@ -85,12 +180,20 @@ model Table {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   bookings Booking[]
+  joinedIn BookingTable[]
+
+  @@unique([branchId, name])
+  @@index([branchId, isActive])
 }
 
 model Booking {
   id                  String        @id @default(uuid()) @db.Uuid
-  customerId          String        @db.Uuid
-  customer            User          @relation("CustomerBookings", fields: [customerId], references: [id], onDelete: Restrict)
+  customerId          String?       @db.Uuid
+  customer            User?         @relation("CustomerBookings", fields: [customerId], references: [id], onDelete: SetNull)
+  source              BookingSource @default(ONLINE)
+  guestName           String?       @db.VarChar(100)
+  guestPhone          String?       @db.VarChar(20)
+  guestEmail          String?       @db.VarChar(254)
   tableId             String        @db.Uuid
   table               Table         @relation(fields: [tableId], references: [id], onDelete: Restrict)
   startsAt            DateTime      @db.Timestamptz(3)
@@ -100,6 +203,8 @@ model Booking {
   depositAmountPaisa  Int
   paymentDueAt        DateTime?     @db.Timestamptz(3)
   notes               String?       @db.VarChar(500)
+  checkedInAt         DateTime?     @db.Timestamptz(3)
+  seatedAt            DateTime?     @db.Timestamptz(3)
   cancelledAt         DateTime?     @db.Timestamptz(3)
   cancelledById       String?       @db.Uuid
   cancelledBy         User?         @relation("CancelledBookings", fields: [cancelledById], references: [id], onDelete: SetNull)
@@ -108,11 +213,94 @@ model Booking {
   createdAt           DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime      @updatedAt @db.Timestamptz(3)
 
-  payments Payment[]
+  payments     Payment[]
+  joinedTables BookingTable[]
+  items        BookingItem[]
+  review       Review?
 
   @@index([customerId, startsAt])
   @@index([tableId, startsAt])
   @@index([status, paymentDueAt])
+}
+
+/** Extra tables joined to a booking so large groups can sit together. */
+model BookingTable {
+  bookingId String  @db.Uuid
+  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  tableId   String  @db.Uuid
+  table     Table   @relation(fields: [tableId], references: [id], onDelete: Restrict)
+
+  @@id([bookingId, tableId])
+  @@index([tableId])
+}
+
+model MenuItem {
+  id           String   @id @default(uuid()) @db.Uuid
+  branchId     String   @db.Uuid
+  branch       Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  name         String   @db.VarChar(120)
+  description  String?  @db.VarChar(500)
+  category     String   @default("Main") @db.VarChar(60)
+  pricePaisa   Int
+  isAvailable  Boolean  @default(true)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  bookingItems BookingItem[]
+
+  @@index([branchId, isActive])
+}
+
+/** Dishes pre-ordered for a booking. */
+model BookingItem {
+  id             String   @id @default(uuid()) @db.Uuid
+  bookingId      String   @db.Uuid
+  booking        Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  menuItemId     String   @db.Uuid
+  menuItem       MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  quantity       Int
+  unitPricePaisa Int
+  notes          String?  @db.VarChar(200)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([bookingId, menuItemId])
+  @@index([menuItemId])
+}
+
+model WaitlistEntry {
+  id          String         @id @default(uuid()) @db.Uuid
+  branchId    String         @db.Uuid
+  branch      Branch         @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  customerId  String?        @db.Uuid
+  customer    User?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  guestName   String?        @db.VarChar(100)
+  guestPhone  String?        @db.VarChar(20)
+  guestEmail  String?        @db.VarChar(254)
+  partySize   Int
+  startsAt    DateTime       @db.Timestamptz(3)
+  endsAt      DateTime       @db.Timestamptz(3)
+  status      WaitlistStatus @default(WAITING)
+  notifiedAt  DateTime?      @db.Timestamptz(3)
+  expiresAt   DateTime?      @db.Timestamptz(3)
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+
+  @@index([branchId, status, startsAt])
+  @@index([customerId])
+}
+
+model Review {
+  id         String   @id @default(uuid()) @db.Uuid
+  bookingId  String   @unique @db.Uuid
+  booking    Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customerId String   @db.Uuid
+  customer   User     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  rating     Int
+  comment    String?  @db.VarChar(1000)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([customerId])
 }
 
 model Payment {
@@ -129,10 +317,18 @@ model Payment {
   failureReason         String?
   rawResponse           Json?
   verifiedAt            DateTime?       @db.Timestamptz(3)
+  refundStatus          RefundStatus    @default(NONE)
+  refundAmountPaisa     Int?
+  refundReference       String?         @db.VarChar(200)
+  refundNote            String?         @db.VarChar(300)
+  refundedAt            DateTime?       @db.Timestamptz(3)
+  refundedById          String?         @db.Uuid
+  refundedBy            User?           @relation("RefundedPayments", fields: [refundedById], references: [id], onDelete: SetNull)
   createdAt             DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt             DateTime        @updatedAt @db.Timestamptz(3)
 
   @@unique([provider, providerRef])
   @@index([bookingId])
   @@index([status])
+  @@index([refundStatus])
 }

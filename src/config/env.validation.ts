@@ -29,6 +29,10 @@ export const envSchema = z.object({
   JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(7),
   GOOGLE_CLIENT_ID: z.string().min(1, 'GOOGLE_CLIENT_ID is required'),
+  ENFORCE_EMAIL_VERIFICATION: booleanString.default(false),
+  FRONTEND_URL: z.url().default('http://localhost:5173'),
+
+  REMINDER_HOURS_BEFORE: z.coerce.number().int().min(1).max(48).default(2),
 
   DEPOSIT_PER_SEAT_PAISA: z.coerce
     .number()
@@ -41,6 +45,7 @@ export const envSchema = z.object({
   BOOKING_HOLD_MINUTES: z.coerce.number().int().min(1).max(120).default(15),
   MAX_BOOKING_DURATION_MINUTES: z.coerce.number().int().min(30).max(720).default(240),
   MAX_ADVANCE_BOOKING_DAYS: z.coerce.number().int().min(1).max(365).default(60),
+  REFUND_CUTOFF_HOURS: z.coerce.number().int().min(0).max(720).default(24),
 
   API_PUBLIC_URL: z.url().default('http://localhost:3000'),
   PAYMENT_SUCCESS_REDIRECT_URL: z

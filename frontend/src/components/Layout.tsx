@@ -41,12 +41,60 @@ export function Layout() {
                 {isStaff ? 'Bookings' : 'My bookings'}
               </NavLink>
             )}
+            {user && (
+              <NavLink
+                to="/waitlist"
+                className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
+              >
+                Waitlist
+              </NavLink>
+            )}
+            {isStaff && (
+              <NavLink
+                to="/day"
+                className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
+              >
+                Day view
+              </NavLink>
+            )}
+            {isStaff && (
+              <NavLink
+                to="/analytics"
+                className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
+              >
+                Analytics
+              </NavLink>
+            )}
+            {isStaff && (
+              <NavLink
+                to="/refunds"
+                className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
+              >
+                Refunds
+              </NavLink>
+            )}
             {isAdmin && (
               <NavLink
                 to="/admin/tables"
                 className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
               >
                 Tables
+              </NavLink>
+            )}
+            {isAdmin && (
+              <NavLink
+                to="/admin/menu"
+                className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
+              >
+                Menu
+              </NavLink>
+            )}
+            {isAdmin && (
+              <NavLink
+                to="/admin/branches"
+                className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
+              >
+                Branches
               </NavLink>
             )}
             {isAdmin && (

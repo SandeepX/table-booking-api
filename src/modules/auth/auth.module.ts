@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { UsersModule } from '../users/users.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { AuthTokensRepository } from './auth-tokens.repository';
 import { GoogleOAuthService } from './google-oauth.service';
 import { RefreshTokensRepository } from './refresh-tokens.repository';
 import { TokenService } from './token.service';
@@ -11,6 +13,7 @@ import { TokenService } from './token.service';
 @Module({
   imports: [
     UsersModule,
+    NotificationsModule,
     JwtModule.registerAsync({
       global: true,
       inject: [ConfigService],
@@ -28,6 +31,7 @@ import { TokenService } from './token.service';
     TokenService,
     GoogleOAuthService,
     RefreshTokensRepository,
+    AuthTokensRepository,
   ],
 })
 export class AuthModule {}

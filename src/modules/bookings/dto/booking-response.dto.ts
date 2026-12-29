@@ -1,5 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { BookingStatus } from '../../../generated/prisma/client';
+import {
+  BookingSource,
+  BookingStatus,
+  PaymentProvider,
+  PaymentStatus,
+  RefundStatus,
+} from '../../../generated/prisma/client';
 import { PaginationMetaDto } from '../../../common/dto/pagination-meta.dto';
 
 export class BookingTableSummaryDto {
@@ -25,17 +31,67 @@ export class BookingCustomerSummaryDto {
 
   @ApiProperty({ example: 'customer@example.com' })
   email!: string;
+
+  @ApiProperty({ nullable: true, example: '+9779800000000' })
+  phone!: string | null;
+}
+
+export class BookingPaymentSummaryDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ enum: PaymentProvider })
+  provider!: PaymentProvider;
+
+  @ApiProperty({ enum: PaymentStatus })
+  status!: PaymentStatus;
+
+  @ApiProperty({ example: 100000, description: 'Amount in paisa' })
+  amountPaisa!: number;
+
+  @ApiProperty({ enum: RefundStatus })
+  refundStatus!: RefundStatus;
+
+  @ApiProperty({ nullable: true, description: 'Refund amount in paisa' })
+  refundAmountPaisa!: number | null;
+
+  @ApiProperty({ nullable: true })
+  refundReference!: string | null;
+
+  @ApiProperty({ nullable: true })
+  refundNote!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  refundedAt!: Date | null;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  createdAt!: Date;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  verifiedAt!: Date | null;
 }
 
 export class BookingResponseDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
-  @ApiProperty({ format: 'uuid' })
-  customerId!: string;
+  @ApiProperty({ format: 'uuid', nullable: true })
+  customerId!: string | null;
 
-  @ApiProperty({ type: BookingCustomerSummaryDto })
-  customer!: BookingCustomerSummaryDto;
+  @ApiProperty({ type: BookingCustomerSummaryDto, nullable: true })
+  customer!: BookingCustomerSummaryDto | null;
+
+  @ApiProperty({ enum: BookingSource, example: BookingSource.ONLINE })
+  source!: BookingSource;
+
+  @ApiProperty({ nullable: true, maxLength: 100 })
+  guestName!: string | null;
+
+  @ApiProperty({ nullable: true, maxLength: 20 })
+  guestPhone!: string | null;
+
+  @ApiProperty({ nullable: true, maxLength: 254 })
+  guestEmail!: string | null;
 
   @ApiProperty({ format: 'uuid' })
   tableId!: string;
@@ -82,6 +138,12 @@ export class BookingResponseDto {
   cancellationReason!: string | null;
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  checkedInAt!: Date | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  seatedAt!: Date | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
   completedAt!: Date | null;
 
   @ApiProperty({ type: String, format: 'date-time' })
@@ -89,6 +151,9 @@ export class BookingResponseDto {
 
   @ApiProperty({ type: String, format: 'date-time' })
   updatedAt!: Date;
+
+  @ApiProperty({ type: [BookingPaymentSummaryDto] })
+  payments!: BookingPaymentSummaryDto[];
 }
 
 export class PaginatedBookingsResponseDto {

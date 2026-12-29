@@ -100,6 +100,7 @@ function makeConfig(): ConfigService {
     BOOKING_HOLD_MINUTES: 15,
     MAX_BOOKING_DURATION_MINUTES: 240,
     MAX_ADVANCE_BOOKING_DAYS: 60,
+    REFUND_CUTOFF_HOURS: 24,
   };
   return {
     get: jest.fn((key: string, defaultValue?: unknown) =>
@@ -382,6 +383,7 @@ describe('BookingsService', () => {
         CUSTOMER_ID,
         'Plans changed',
         expect.any(Date),
+        24,
       );
     });
 
@@ -507,8 +509,29 @@ describe('BookingsService', () => {
       expect(bookings.updateStatus).not.toHaveBeenCalled();
     });
 
-    it('marks CONFIRMED bookings COMPLETED with completedAt or NO_SHOW without it', async () => {
-      const confirmed = makeBooking({ status: BookingStatus.CONFIRMED });
+    it('rejects marking a future booking COMPLETED or NO_SHOW', async () => {
+      bookings.findByIdWithRelations.mockResolvedValue(
+        makeBooking({ status: BookingStatus.CONFIRMED }),
+      );
+
+      for (const status of ['COMPLETED', 'NO_SHOW'] as const) {
+        await expect(
+          service.updateStatus(BOOKING_ID, { status }),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { errorCode: 'BOOKING_NOT_STARTED' },
+        });
+      }
+      expect(bookings.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('marks started CONFIRMED bookings COMPLETED with completedAt or NO_SHOW without it', async () => {
+      const started = new Date(Date.now() - HOUR);
+      const confirmed = makeBooking({
+        status: BookingStatus.CONFIRMED,
+        startsAt: started,
+        endsAt: new Date(started.getTime() + 2 * HOUR),
+      });
       bookings.findByIdWithRelations.mockResolvedValue(confirmed);
       bookings.updateStatus.mockResolvedValue(
         makeBooking({ status: BookingStatus.COMPLETED }),
@@ -518,6 +541,7 @@ describe('BookingsService', () => {
       expect(bookings.updateStatus).toHaveBeenCalledWith(
         BOOKING_ID,
         BookingStatus.COMPLETED,
+        expect.any(Date),
         expect.any(Date),
       );
 
@@ -530,7 +554,29 @@ describe('BookingsService', () => {
         BOOKING_ID,
         BookingStatus.NO_SHOW,
         null,
+        expect.any(Date),
       );
+    });
+
+    it('returns 409 when the conditional status update loses a race with cancellation', async () => {
+      const started = new Date(Date.now() - HOUR);
+      bookings.findByIdWithRelations
+        .mockResolvedValueOnce(
+          makeBooking({
+            status: BookingStatus.CONFIRMED,
+            startsAt: started,
+            endsAt: new Date(started.getTime() + 2 * HOUR),
+          }),
+        )
+        .mockResolvedValueOnce(makeBooking({ status: BookingStatus.CANCELLED }));
+      bookings.updateStatus.mockResolvedValue(null);
+
+      await expect(
+        service.updateStatus(BOOKING_ID, { status: 'COMPLETED' }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { errorCode: 'INVALID_STATUS_TRANSITION' },
+      });
     });
   });
 });

@@ -186,9 +186,9 @@ export class PaymentsService {
         returnUrl: this.khaltiCallbackUrl,
         websiteUrl: this.apiPublicUrl,
         customer: {
-          name: booking.customer.name,
-          email: booking.customer.email,
-          phone: booking.customer.phone,
+          name: booking.customer?.name ?? booking.guestName ?? 'Guest',
+          email: booking.customer?.email ?? booking.guestEmail ?? '',
+          phone: booking.customer?.phone ?? booking.guestPhone,
         },
       });
     } catch (error) {
@@ -383,6 +383,10 @@ export class PaymentsService {
       try {
         await this.notifications.enqueueBookingConfirmation(
           payment.bookingId,
+        );
+        await this.notifications.enqueueBookingReminder(
+          payment.bookingId,
+          payment.booking.startsAt,
         );
       } catch (error) {
         // The booking is confirmed; surface the queue failure in logs so it

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
-import type { Booking, BookingStatus, Page, Table } from '../api/types';
+import type { Booking, BookingStatus, MenuItem, Page, Table } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { Alert } from '../components/Alert';
 import { HoldCountdown } from '../components/HoldCountdown';
@@ -15,12 +15,14 @@ import {
 import { Modal } from '../components/Modal';
 import { Pagination } from '../components/Pagination';
 import { PayBookingModal } from '../components/PayBookingModal';
-import { BookingStatusBadge } from '../components/StatusBadge';
+import { BookingStatusBadge, RefundStatusBadge } from '../components/StatusBadge';
 import {
   BOOKING_STATUS_LABELS,
   formatDateTimeRangeNpt,
   formatNpr,
+  formatNprShort,
   formatShortDayNpt,
+  REFUND_CUTOFF_HOURS,
 } from '../utils/format';
 
 const STATUS_FILTERS: BookingStatus[] = [
@@ -35,6 +37,201 @@ const STATUS_FILTERS: BookingStatus[] = [
 const PAGE_SIZE = 8;
 
 type StaffTerminalStatus = 'COMPLETED' | 'NO_SHOW';
+
+function PreOrderModal({
+  booking,
+  onClose,
+  onSaved,
+}: {
+  booking: Booking;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const [items, setItems] = useState<MenuItem[]>([]);
+  const [quantities, setQuantities] = useState<Record<string, number>>(() => {
+    const initial: Record<string, number> = {};
+    for (const item of booking.items ?? []) {
+      initial[item.menuItemId] = item.quantity;
+    }
+    return initial;
+  });
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<MenuItem[]>('/menu', {
+        query: { branchId: booking.table.branchId },
+      })
+      .then((response) => {
+        if (!cancelled) setItems(response);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [booking.table.branchId]);
+
+  const totalPaisa = items.reduce(
+    (sum, item) => sum + (quantities[item.id] ?? 0) * item.pricePaisa,
+    0,
+  );
+
+  const handleSave = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const payload = items
+        .filter((item) => (quantities[item.id] ?? 0) > 0)
+        .map((item) => ({ menuItemId: item.id, quantity: quantities[item.id] }));
+      await api.put<Booking>(`/bookings/${booking.id}/items`, {
+        items: payload,
+      });
+      onSaved('Pre-order saved.');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="Pre-order dishes"
+      subtitle={`${booking.table.name} · ${formatDateTimeRangeNpt(booking.startsAt, booking.endsAt)}`}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      closeDisabled={busy}
+      footer={
+        <>
+          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>
+            Close
+          </button>
+          <button type="button" className="btn btn--primary" onClick={() => void handleSave()} disabled={busy || loading}>
+            {busy ? 'Saving…' : 'Save pre-order'}
+          </button>
+        </>
+      }
+    >
+      {error && <Alert variant="error">{error}</Alert>}
+      {loading && <p className="muted">Loading menu…</p>}
+      {!loading && items.length === 0 && <p className="muted">No menu items are available for this branch yet.</p>}
+      {!loading && items.length > 0 && (
+        <div className="stack">
+          {items.map((item) => (
+            <div key={item.id} className="preorder-row">
+              <div>
+                <strong>{item.name}</strong>
+                <div className="cell-sub">
+                  {item.category} · {formatNprShort(item.pricePaisa)}
+                </div>
+              </div>
+              <input
+                type="number"
+                min={0}
+                max={50}
+                value={quantities[item.id] ?? 0}
+                onChange={(event) =>
+                  setQuantities((prev) => ({
+                    ...prev,
+                    [item.id]: Math.max(0, Math.min(50, Number(event.target.value) || 0)),
+                  }))
+                }
+              />
+            </div>
+          ))}
+          <div className="preorder-total">
+            Estimated total <strong>{formatNpr(totalPaisa)}</strong>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function ReviewModal({
+  booking,
+  onClose,
+  onSaved,
+}: {
+  booking: Booking;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSave = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post(`/bookings/${booking.id}/review`, {
+        rating,
+        comment: comment.trim() || undefined,
+      });
+      onSaved('Thanks for your review.');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="Review your visit"
+      subtitle={`Table ${booking.table.name} · ${formatDateTimeRangeNpt(booking.startsAt, booking.endsAt)}`}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      closeDisabled={busy}
+      footer={
+        <>
+          <button type="button" className="btn btn--ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn--primary" onClick={() => void handleSave()} disabled={busy}>
+            {busy ? 'Saving…' : 'Submit review'}
+          </button>
+        </>
+      }
+    >
+      {error && <Alert variant="error">{error}</Alert>}
+      <label className="field">
+        <span className="field-label">Rating</span>
+        <select value={rating} onChange={(event) => setRating(Number(event.target.value))}>
+          {[5, 4, 3, 2, 1].map((value) => (
+            <option key={value} value={value}>
+              {'★'.repeat(value)}{'☆'.repeat(5 - value)} ({value}/5)
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        <span className="field-label">
+          Comment <span className="field-optional">optional</span>
+        </span>
+        <textarea
+          rows={3}
+          maxLength={1000}
+          value={comment}
+          onChange={(event) => setComment(event.target.value)}
+          placeholder="How was the food and service?"
+        />
+      </label>
+    </Modal>
+  );
+}
 
 export function BookingsPage() {
   const { user, role } = useAuth();
@@ -55,6 +252,8 @@ export function BookingsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [payingBooking, setPayingBooking] = useState<Booking | null>(null);
+  const [preOrderBooking, setPreOrderBooking] = useState<Booking | null>(null);
+  const [reviewBooking, setReviewBooking] = useState<Booking | null>(null);
 
   const [cancellingBooking, setCancellingBooking] = useState<Booking | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -137,12 +336,19 @@ export function BookingsPage() {
     setCancelError(null);
     try {
       const trimmed = cancelReason.trim();
-      await api.post<Booking>(
+      const response = await api.post<Booking>(
         `/bookings/${cancellingBooking.id}/cancel`,
         trimmed ? { reason: trimmed } : {},
       );
+      const pendingRefund = response.payments.some(
+        (payment) => payment.refundStatus === 'PENDING',
+      );
       setNotice(
-        `Booking for table ${cancellingBooking.table.name} was cancelled.`,
+        `Booking for table ${cancellingBooking.table.name} was cancelled.${
+          pendingRefund
+            ? ' A full deposit refund is queued for staff processing.'
+            : ''
+        }`,
       );
       setCancellingBooking(null);
       setActionError(null);
@@ -188,6 +394,12 @@ export function BookingsPage() {
     }
     return new Date(booking.startsAt).getTime() > Date.now();
   };
+
+  const refundEligible = (booking: Booking): boolean =>
+    booking.status === 'CONFIRMED' &&
+    booking.payments.some((payment) => payment.status === 'COMPLETED') &&
+    new Date(booking.startsAt).getTime() - Date.now() >=
+      REFUND_CUTOFF_HOURS * 60 * 60 * 1000;
 
   const total = bookings?.meta.total ?? 0;
 
@@ -331,6 +543,10 @@ export function BookingsPage() {
         <div className={`bookings-list${loading ? ' is-refreshing' : ''}`}>
           {bookings.data.map((booking) => {
             const date = formatShortDayNpt(booking.startsAt);
+            const refundPayment = booking.payments.find(
+              (payment) => payment.refundStatus !== 'NONE',
+            );
+            const started = new Date(booking.startsAt).getTime() <= Date.now();
             const showCancel =
               isStaff
                 ? booking.status === 'PENDING_PAYMENT' || booking.status === 'CONFIRMED'
@@ -351,6 +567,11 @@ export function BookingsPage() {
                         <span className="booking-area">
                           {booking.table.area ?? 'Main dining room'}
                         </span>
+                        {booking.joinedTables && booking.joinedTables.length > 0 && (
+                          <span className="booking-area">
+                            + joined {booking.joinedTables.map((row) => row.table.name).join(', ')}
+                          </span>
+                        )}
                       </h3>
                       <p className="booking-when">
                         <ClockIcon size={15} />
@@ -365,7 +586,13 @@ export function BookingsPage() {
 
                   {isStaff && (
                     <p className="booking-guest">
-                      {booking.customer.name} · {booking.customer.email}
+                      {booking.customer?.name ?? booking.guestName ?? 'Guest'} ·{' '}
+                      {booking.customer?.email ?? booking.guestEmail ?? booking.guestPhone ?? '—'}
+                      {booking.source && booking.source !== 'ONLINE' && (
+                        <span className="cell-sub">
+                          {' '}· {booking.source === 'WALK_IN' ? 'Walk-in' : 'Phone booking'}
+                        </span>
+                      )}
                     </p>
                   )}
 
@@ -390,10 +617,48 @@ export function BookingsPage() {
                       <span className="booking-notes-label">Notes</span> {booking.notes}
                     </p>
                   )}
+                  {booking.items && booking.items.length > 0 && (
+                    <p className="booking-notes">
+                      <span className="booking-notes-label">Pre-order</span>{' '}
+                      {booking.items
+                        .map((item) => `${item.quantity}× ${item.menuItem.name}`)
+                        .join(', ')}{' '}
+                      ·{' '}
+                      {formatNprShort(
+                        booking.items.reduce(
+                          (sum, item) => sum + item.quantity * item.unitPricePaisa,
+                          0,
+                        ),
+                      )}
+                    </p>
+                  )}
+                  {booking.review && (
+                    <p className="booking-notes">
+                      <span className="booking-notes-label">Review</span>{' '}
+                      {'★'.repeat(booking.review.rating)}{'☆'.repeat(5 - booking.review.rating)}
+                      {booking.review.comment ? ` — ${booking.review.comment}` : ''}
+                    </p>
+                  )}
                   {booking.cancellationReason && (
                     <p className="booking-notes booking-notes--cancel">
                       <span className="booking-notes-label">Cancellation</span>{' '}
                       {booking.cancellationReason}
+                    </p>
+                  )}
+                  {refundPayment && (
+                    <p className="booking-notes booking-notes--refund">
+                      <RefundStatusBadge status={refundPayment.refundStatus} />
+                      {refundPayment.refundAmountPaisa !== null &&
+                        refundPayment.refundAmountPaisa > 0 && (
+                          <span className="refund-amount">
+                            {formatNprShort(refundPayment.refundAmountPaisa)}
+                          </span>
+                        )}
+                      {refundPayment.refundReference && (
+                        <span className="cell-sub">
+                          Ref: {refundPayment.refundReference}
+                        </span>
+                      )}
                     </p>
                   )}
                   {booking.status === 'COMPLETED' && booking.completedAt && (
@@ -404,6 +669,29 @@ export function BookingsPage() {
                 </div>
 
                 <div className="booking-actions">
+                  {!isStaff &&
+                    user &&
+                    (booking.status === 'PENDING_PAYMENT' ||
+                      (booking.status === 'CONFIRMED' && !started)) && (
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        onClick={() => setPreOrderBooking(booking)}
+                      >
+                        Pre-order food
+                      </button>
+                    )}
+                  {!isStaff &&
+                    booking.status === 'COMPLETED' &&
+                    !booking.review && (
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        onClick={() => setReviewBooking(booking)}
+                      >
+                        Leave review
+                      </button>
+                    )}
                   {booking.status === 'PENDING_PAYMENT' && (
                     <button
                       type="button"
@@ -413,7 +701,7 @@ export function BookingsPage() {
                       Pay deposit
                     </button>
                   )}
-                  {isStaff && booking.status === 'CONFIRMED' && (
+                  {isStaff && booking.status === 'CONFIRMED' && started && (
                     <>
                       <button
                         type="button"
@@ -436,6 +724,11 @@ export function BookingsPage() {
                         No-show
                       </button>
                     </>
+                  )}
+                  {isStaff && booking.status === 'CONFIRMED' && !started && (
+                    <span className="booking-confirm-note">
+                      Status actions unlock once the reservation starts.
+                    </span>
                   )}
                   {showCancel && (
                     <button
@@ -471,6 +764,30 @@ export function BookingsPage() {
           booking={payingBooking}
           onClose={() => void handlePayModalClose()}
           onPaymentStateChanged={() => void loadBookings(page)}
+        />
+      )}
+
+      {preOrderBooking && (
+        <PreOrderModal
+          booking={preOrderBooking}
+          onClose={() => setPreOrderBooking(null)}
+          onSaved={(message) => {
+            setPreOrderBooking(null);
+            setNotice(message);
+            void loadBookings(page);
+          }}
+        />
+      )}
+
+      {reviewBooking && (
+        <ReviewModal
+          booking={reviewBooking}
+          onClose={() => setReviewBooking(null)}
+          onSaved={(message) => {
+            setReviewBooking(null);
+            setNotice(message);
+            void loadBookings(page);
+          }}
         />
       )}
 
@@ -511,8 +828,12 @@ export function BookingsPage() {
             {cancellingBooking.status === 'PENDING_PAYMENT'
               ? ' and any pending gateway checkout is invalidated.'
               : '.'}
-            {cancellingBooking.status === 'CONFIRMED' &&
-              ' Deposits already paid are not automatically refunded.'}
+            {refundEligible(cancellingBooking)
+              ? ` Your paid deposit of ${formatNpr(
+                  cancellingBooking.depositAmountPaisa,
+                )} qualifies for a full refund under the ${REFUND_CUTOFF_HOURS}-hour cancellation policy; staff will process it manually after cancellation.`
+              : cancellingBooking.status === 'CONFIRMED' &&
+                ` Cancellations within ${REFUND_CUTOFF_HOURS} hours of the reservation are not eligible for a deposit refund.`}
           </p>
           {cancelError && <Alert variant="error">{cancelError}</Alert>}
           <label className="field">
@@ -537,7 +858,7 @@ export function BookingsPage() {
               ? `Mark table ${statusAction.booking.table.name} as completed?`
               : `Mark table ${statusAction.booking.table.name} as a no-show?`
           }
-          subtitle={`${statusAction.booking.customer.name} · ${formatDateTimeRangeNpt(
+          subtitle={`${statusAction.booking.customer?.name ?? statusAction.booking.guestName ?? 'Guest'} · ${formatDateTimeRangeNpt(
             statusAction.booking.startsAt,
             statusAction.booking.endsAt,
           )}`}

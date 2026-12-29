@@ -161,6 +161,7 @@ export class UsersService {
       ...(dto.name !== undefined ? { name: dto.name } : {}),
       ...(dto.phone !== undefined ? { phone: dto.phone ?? null } : {}),
       ...(dto.role !== undefined ? { role: dto.role } : {}),
+      ...(dto.branchId !== undefined ? { branchId: dto.branchId } : {}),
       ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
     });
   }
@@ -197,6 +198,7 @@ export class UsersService {
       dto.name !== undefined ||
       dto.phone !== undefined ||
       dto.role !== undefined ||
+      dto.branchId !== undefined ||
       dto.isActive !== undefined;
     if (!hasChanges) {
       throw new BadRequestException('At least one field must be provided', {

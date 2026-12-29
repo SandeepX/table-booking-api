@@ -5,7 +5,11 @@ import {
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../common/interfaces/request-context.interface';
 import { Role, Table } from '../../generated/prisma/client';
-import { TablesRepository } from './tables.repository';
+import {
+  TableCapacityConflictError,
+  TableHasUpcomingBookingsError,
+  TablesRepository,
+} from './tables.repository';
 import { TablesService } from './tables.service';
 
 const TABLE_ID = '11111111-1111-4111-8111-111111111111';
@@ -268,6 +272,30 @@ describe('TablesService', () => {
       await service.update(TABLE_ID, { isActive: true });
       expect(repo.countUpcomingBlockingBookings).not.toHaveBeenCalled();
       expect(repo.update).toHaveBeenCalledWith(TABLE_ID, { isActive: true });
+    });
+
+    it('maps a capacity shrink conflict to 409 TABLE_CAPACITY_CONFLICT', async () => {
+      repo.findById.mockResolvedValue(baseTable);
+      repo.update.mockRejectedValue(new TableCapacityConflictError(TABLE_ID));
+
+      await expect(
+        service.update(TABLE_ID, { capacity: 2 }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { errorCode: 'TABLE_CAPACITY_CONFLICT' },
+      });
+    });
+
+    it('maps a racing deactivation conflict to 409 TABLE_HAS_UPCOMING_BOOKINGS', async () => {
+      repo.findById.mockResolvedValue(baseTable);
+      repo.update.mockRejectedValue(new TableHasUpcomingBookingsError(TABLE_ID));
+
+      await expect(
+        service.update(TABLE_ID, { isActive: false }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { errorCode: 'TABLE_HAS_UPCOMING_BOOKINGS' },
+      });
     });
 
     it('maps a racing unique violation to 409 TABLE_NAME_TAKEN', async () => {

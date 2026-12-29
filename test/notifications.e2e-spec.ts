@@ -114,12 +114,12 @@ describe('Notifications (e2e)', () => {
     );
 
     expect(mail.to).toBe('asha@example.com');
-    expect(mail.subject).toContain('Booking confirmed: T5');
+    expect(mail.subject).toContain('Your table booking is confirmed: T5');
     expect(mail.subject).toContain('05 Mar 2027');
     expect(mail.text).toContain('Hi Asha Gurung,');
     expect(mail.text).toContain('Table: T5 (Patio)');
     expect(mail.text).toContain('Party size: 4');
-    expect(mail.text).toContain('Deposit paid: NPR 2,000.00');
+    expect(mail.text).toContain('Deposit: NPR 2,000.00');
     expect(mail.text).toContain('18:15');
     expect(mail.text).toContain('Notes: Anniversary <3');
     expect(mail.html).toContain('Anniversary &lt;3');
@@ -152,7 +152,7 @@ describe('Notifications (e2e)', () => {
     await waitForJobCompleted(missingId);
 
     await sleep(300);
-    expect(mailService.sentMessages).toHaveLength(0);
+    expect(mailService.sentMessages.filter((m) => !m.subject.includes('Verify'))).toHaveLength(0);
   });
 
   it('retries a failed email job with backoff and eventually delivers', async () => {
@@ -161,11 +161,11 @@ describe('Notifications (e2e)', () => {
       name: 'Retry Guest',
       notes: null,
     });
-    const original = mailService.sendBookingConfirmation.bind(mailService);
+    const original = mailService.sendBookingEmail.bind(mailService);
     const spy = jest
-      .spyOn(mailService, 'sendBookingConfirmation')
+      .spyOn(mailService, 'sendBookingEmail')
       .mockRejectedValueOnce(new Error('temporary SMTP failure'))
-      .mockImplementation((b) => original(b));
+      .mockImplementation((b, kind) => original(b, kind));
 
     try {
       await notifications.enqueueBookingConfirmation(booking.id);
@@ -201,6 +201,6 @@ describe('Notifications (e2e)', () => {
     await waitForJobCompleted(completed.id);
 
     await sleep(300);
-    expect(mailService.sentMessages).toHaveLength(0);
+    expect(mailService.sentMessages.filter((m) => !m.subject.includes('Verify'))).toHaveLength(0);
   });
 });

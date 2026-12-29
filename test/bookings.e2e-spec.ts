@@ -8,7 +8,11 @@ import {
   PaymentStatus,
   Role,
 } from '../src/generated/prisma/client';
-import { createTestApp, resetDatabase } from './helpers/test-app';
+import {
+  createTestApp,
+  DEFAULT_BRANCH_ID,
+  resetDatabase,
+} from './helpers/test-app';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -61,13 +65,17 @@ describe('Bookings (e2e)', () => {
     const user = await register(email, name);
     const updated = await prisma.user.update({
       where: { id: user.id },
-      data: { role },
+      data: {
+        role,
+        branchId: role === Role.STAFF ? DEFAULT_BRANCH_ID : null,
+      },
     });
     const accessToken = await jwtService.signAsync(
       {
         sub: updated.id,
         email: updated.email,
         role: updated.role,
+        branchId: updated.branchId,
         type: 'access',
       },
       { expiresIn: 900 },
@@ -723,9 +731,26 @@ describe('Bookings (e2e)', () => {
       .expect(409);
     expect(tooEarly.body.code).toBe('INVALID_STATUS_TRANSITION');
 
-    const completedRow = await prisma.booking.update({
+    const futureConfirmed = await prisma.booking.update({
       where: { id: pending.body.id },
       data: { status: BookingStatus.CONFIRMED },
+    });
+
+    const notStarted = await api()
+      .patch(`/api/v1/bookings/${futureConfirmed.id}/status`)
+      .set('Authorization', staff.auth)
+      .send({ status: 'COMPLETED' })
+      .expect(409);
+    expect(notStarted.body.code).toBe('BOOKING_NOT_STARTED');
+
+    const startedAt = new Date(Date.now() - HOUR);
+    const completedRow = await prisma.booking.update({
+      where: { id: futureConfirmed.id },
+      data: {
+        status: BookingStatus.CONFIRMED,
+        startsAt: startedAt,
+        endsAt: new Date(startedAt.getTime() + 2 * HOUR),
+      },
     });
 
     const forbidden = await api()
@@ -760,8 +785,8 @@ describe('Bookings (e2e)', () => {
     const noShowRow = await createBookingRow({
       tableId: table.id,
       customerId: customer.id,
-      startsAt: new Date(startsAt.getTime() + 4 * HOUR),
-      endsAt: new Date(startsAt.getTime() + 6 * HOUR),
+      startsAt: new Date(Date.now() - 2 * HOUR),
+      endsAt: new Date(Date.now() - HOUR),
       status: BookingStatus.CONFIRMED,
     });
     const noShow = await api()

@@ -5,6 +5,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -28,6 +29,11 @@ const trimSearch = ({ value }: { value: unknown }) => {
 };
 
 export class ListTablesQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ format: 'uuid', description: 'Filter by branch' })
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+
   @ApiPropertyOptional({
     description: 'Filter by area (case-insensitive)',
     maxLength: 100,

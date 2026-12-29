@@ -1,8 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { BookingsModule } from '../bookings/bookings.module';
-import { BookingConfirmationProcessor } from './booking-confirmation.processor';
+import { NotificationsProcessor } from './notifications.processor';
 import { MailService } from './mail.service';
 import { NOTIFICATIONS_QUEUE } from './notifications.constants';
 import { NotificationsService } from './notifications.service';
@@ -21,9 +20,8 @@ import { NotificationsService } from './notifications.service';
       }),
     }),
     BullModule.registerQueue({ name: NOTIFICATIONS_QUEUE }),
-    BookingsModule,
   ],
-  providers: [NotificationsService, BookingConfirmationProcessor, MailService],
+  providers: [NotificationsService, NotificationsProcessor, MailService],
   exports: [NotificationsService, MailService],
 })
 export class NotificationsModule {}

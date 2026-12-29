@@ -1,9 +1,14 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsEnum, IsOptional, IsUUID } from 'class-validator';
-import { BookingStatus } from '../../../generated/prisma/client';
+import { IsDateString, IsEnum, IsOptional, IsUUID, Matches } from 'class-validator';
+import { BookingSource, BookingStatus } from '../../../generated/prisma/client';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
 
 export class ListBookingsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ format: 'uuid', description: 'Filter by branch' })
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
+
   @ApiPropertyOptional({ enum: BookingStatus, description: 'Filter by status' })
   @IsOptional()
   @IsEnum(BookingStatus)
@@ -37,4 +42,17 @@ export class ListBookingsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsDateString()
   to?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-12-30',
+    description: 'Filter by NPT calendar date of startsAt (YYYY-MM-DD)',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'date must be YYYY-MM-DD' })
+  date?: string;
+
+  @ApiPropertyOptional({ enum: BookingSource, description: 'Filter by booking source' })
+  @IsOptional()
+  @IsEnum(BookingSource)
+  source?: BookingSource;
 }
