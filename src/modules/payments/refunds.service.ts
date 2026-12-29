@@ -11,6 +11,7 @@ import {
   RefundStatusFilter,
 } from './dto/refund-query.dto';
 import { RefundQueueItem, PaymentsRepository } from './payments.repository';
+import { AuditService } from '../audit/audit.service';
 
 /**
  * Staff-facing refund queue for cancelled paid bookings. Refunds are fulfilled
@@ -19,7 +20,10 @@ import { RefundQueueItem, PaymentsRepository } from './payments.repository';
  */
 @Injectable()
 export class RefundsService {
-  constructor(private readonly payments: PaymentsRepository) {}
+  constructor(
+    private readonly payments: PaymentsRepository,
+    private readonly audit: AuditService,
+  ) {}
 
   list(
     query: ListRefundsQueryDto,
@@ -57,6 +61,22 @@ export class RefundsService {
         { errorCode: 'REFUND_NOT_PENDING' },
       );
     }
+    await this.audit.record({
+      actorId: actor.id,
+      action: 'REFUND_COMPLETED',
+      entityType: 'PAYMENT',
+      entityId: paymentId,
+      bookingId: updated.bookingId,
+      branchId: updated.booking.table.branchId,
+      metadata: {
+        paymentId,
+        provider: updated.provider,
+        amountPaisa: updated.refundAmountPaisa ?? updated.amountPaisa,
+        reference: dto.reference ?? null,
+        note: dto.note ?? null,
+        bookingId: updated.bookingId,
+      },
+    });
     return updated;
   }
 }

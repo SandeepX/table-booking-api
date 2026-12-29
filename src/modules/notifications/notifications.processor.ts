@@ -5,6 +5,7 @@ import { BOOKING_INCLUDE } from '../../common/prisma/booking-include';
 import { BookingStatus } from '../../generated/prisma/client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { MailService } from './mail.service';
+import { SmsService } from './sms.service';
 import {
   BOOKING_CANCELLATION_JOB,
   BOOKING_CONFIRMATION_JOB,
@@ -24,6 +25,7 @@ export class NotificationsProcessor extends WorkerHost {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
+    private readonly sms: SmsService,
   ) {
     super();
   }
@@ -31,26 +33,51 @@ export class NotificationsProcessor extends WorkerHost {
   async process(job: Job<NotificationJobData>): Promise<void> {
     const data = job.data;
     if (job.name === WAITLIST_OPENING_JOB) {
-      const { to, name, startsAt, partySize } = data as {
+      const { to, name, startsAt, partySize, phone, language } = data as {
         to: string;
         name: string;
         startsAt: string;
         partySize: number;
+        phone?: string | null;
+        language?: string;
       };
       await this.mail.sendWaitlistOpening(
         to,
         name,
         new Date(startsAt),
         partySize,
+        language,
       );
+      if (phone) {
+        try {
+          await this.sms.sendWaitlistOpening(
+            phone,
+            name,
+            new Date(startsAt),
+            partySize,
+            language,
+          );
+        } catch (error) {
+          this.logger.error(
+            `Failed to send waitlist SMS to ${phone}: ${
+              error instanceof Error ? error.message : 'unknown error'
+            }`,
+          );
+        }
+      }
       return;
     }
     if (job.name === EMAIL_VERIFICATION_JOB || job.name === PASSWORD_RESET_JOB) {
-      const { to, name, token } = data as { to: string; name: string; token: string };
+      const { to, name, token, language } = data as {
+        to: string;
+        name: string;
+        token: string;
+        language?: string;
+      };
       if (job.name === EMAIL_VERIFICATION_JOB) {
-        await this.mail.sendEmailVerification(to, name, token);
+        await this.mail.sendEmailVerification(to, name, token, language);
       } else {
-        await this.mail.sendPasswordReset(to, name, token);
+        await this.mail.sendPasswordReset(to, name, token, language);
       }
       return;
     }
@@ -106,6 +133,15 @@ export class NotificationsProcessor extends WorkerHost {
             ? 'cancellation'
             : 'reschedule';
     await this.mail.sendBookingEmail(booking, kind);
+    try {
+      await this.sms.sendBookingSms(booking, kind);
+    } catch (error) {
+      this.logger.error(
+        `Failed to send ${kind} SMS for booking ${bookingId}: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
   }
 
   @OnWorkerEvent('failed')

@@ -16,6 +16,7 @@ export interface AuthEmailJobData {
   to: string;
   name: string;
   token: string;
+  language?: string;
 }
 
 export interface WaitlistOpeningJobData {
@@ -23,6 +24,8 @@ export interface WaitlistOpeningJobData {
   name: string;
   startsAt: string;
   partySize: number;
+  phone?: string | null;
+  language?: string;
 }
 
 export type NotificationJobData =

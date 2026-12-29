@@ -3,6 +3,7 @@ import { AuthProvider } from './auth/AuthContext';
 import { Layout } from './components/Layout';
 import { RequireAuth, RequireRole } from './components/RequireAuth';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { AuditPage } from './pages/AuditPage';
 import { BookingsPage } from './pages/BookingsPage';
 import { BranchesAdminPage } from './pages/BranchesAdminPage';
 import { DayViewPage } from './pages/DayViewPage';
@@ -12,6 +13,7 @@ import { WaitlistPage } from './pages/WaitlistPage';
 import { LoginPage } from './pages/LoginPage';
 import { PaymentResultPage } from './pages/PaymentResultPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { PromosEventsPage } from './pages/PromosEventsPage';
 import { RefundsPage } from './pages/RefundsPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { TablesAdminPage } from './pages/TablesAdminPage';
@@ -93,6 +95,14 @@ export default function App() {
               }
             />
             <Route
+              path="/audit"
+              element={
+                <RequireRole roles={['STAFF', 'ADMIN']}>
+                  <AuditPage />
+                </RequireRole>
+              }
+            />
+            <Route
               path="/admin/tables"
               element={
                 <RequireRole roles={['ADMIN']}>
@@ -113,6 +123,14 @@ export default function App() {
               element={
                 <RequireRole roles={['ADMIN']}>
                   <BranchesAdminPage />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin/promotions"
+              element={
+                <RequireRole roles={['ADMIN']}>
+                  <PromosEventsPage />
                 </RequireRole>
               }
             />

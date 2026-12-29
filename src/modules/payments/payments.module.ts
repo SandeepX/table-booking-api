@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module';
 import { BookingsModule } from '../bookings/bookings.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { PaymentGatewayClient } from './payment-gateway.client';
@@ -9,7 +10,7 @@ import { RefundsController } from './refunds.controller';
 import { RefundsService } from './refunds.service';
 
 @Module({
-  imports: [BookingsModule, NotificationsModule],
+  imports: [BookingsModule, NotificationsModule, AuditModule],
   controllers: [PaymentsController, RefundsController],
   providers: [
     PaymentsService,

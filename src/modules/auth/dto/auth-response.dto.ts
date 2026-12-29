@@ -23,6 +23,15 @@ export class AuthUserDto {
   @ApiProperty()
   isActive!: boolean;
 
+  @ApiProperty({ enum: ['en', 'ne'], example: 'en' })
+  preferredLanguage!: string;
+
+  @ApiProperty({ example: 0 })
+  noShowCount!: number;
+
+  @ApiProperty({ description: 'True when the customer is flagged as a repeat no-show' })
+  repeatNoShow!: boolean;
+
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt!: Date;
 

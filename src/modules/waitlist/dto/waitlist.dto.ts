@@ -4,6 +4,7 @@ import {
   IsDateString,
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -84,6 +85,11 @@ export class CreateWaitlistDto {
   @IsEmail()
   @MaxLength(254)
   guestEmail?: string | null;
+
+  @ApiPropertyOptional({ enum: ['en', 'ne'] })
+  @IsOptional()
+  @IsIn(['en', 'ne'])
+  language?: 'en' | 'ne';
 }
 
 export class ListWaitlistQueryDto extends PaginationQueryDto {

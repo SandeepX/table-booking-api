@@ -46,6 +46,14 @@ export const envSchema = z.object({
   MAX_BOOKING_DURATION_MINUTES: z.coerce.number().int().min(30).max(720).default(240),
   MAX_ADVANCE_BOOKING_DAYS: z.coerce.number().int().min(1).max(365).default(60),
   REFUND_CUTOFF_HOURS: z.coerce.number().int().min(0).max(720).default(24),
+  NO_SHOW_GRACE_MINUTES: z.coerce.number().int().min(0).max(720).default(30),
+  NO_SHOW_FLAG_THRESHOLD: z.coerce.number().int().min(1).max(20).default(2),
+  NO_SHOW_SWEEP_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(3_600_000)
+    .default(60_000),
 
   API_PUBLIC_URL: z.url().default('http://localhost:3000'),
   PAYMENT_SUCCESS_REDIRECT_URL: z
@@ -74,6 +82,10 @@ export const envSchema = z.object({
   MAIL_USER: optionalString,
   MAIL_PASSWORD: optionalString,
   MAIL_FROM: z.string().min(1).default('Table Booking <no-reply@tablebooking.local>'),
+
+  SMS_TRANSPORT: z.enum(['sent', 'log']).default('log'),
+  SENT_API_KEY: optionalString,
+  SENT_PROJECT_ID: optionalString,
 
   THROTTLE_TTL_MS: z.coerce.number().int().min(1000).default(60000),
   THROTTLE_LIMIT: z.coerce.number().int().min(1).default(100),

@@ -34,6 +34,7 @@ import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { CreateManualBookingDto } from './dto/create-manual-booking.dto';
 import { ListBookingsQueryDto } from './dto/list-bookings-query.dto';
+import { CheckInByCodeDto } from './dto/check-in-code.dto';
 import { MarkArrivalDto } from './dto/mark-arrival.dto';
 import { RescheduleBookingDto } from './dto/reschedule-booking.dto';
 import { UpdateBookingStatusDto } from './dto/update-booking-status.dto';
@@ -176,6 +177,25 @@ export class BookingsController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<BookingWithRelations> {
     return this.bookingsService.reschedule(id, dto, user);
+  }
+
+  @Post('check-in')
+  @HttpCode(HttpStatus.OK)
+  @Roles(Role.STAFF, Role.ADMIN)
+  @ApiOperation({
+    summary:
+      'Check in a guest by scanning the QR code or entering the check-in code from the confirmation email (staff/admin)',
+  })
+  @ApiOkResponse({ type: BookingResponseDto })
+  @ApiBadRequestResponse()
+  @ApiForbiddenResponse()
+  @ApiNotFoundResponse()
+  @ApiConflictResponse()
+  checkInByCode(
+    @Body() dto: CheckInByCodeDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<BookingWithRelations> {
+    return this.bookingsService.checkInByCode(dto, user);
   }
 
   @Patch(':id/arrival')

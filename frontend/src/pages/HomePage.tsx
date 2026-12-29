@@ -4,9 +4,11 @@ import { api, errorMessage } from '../api/client';
 import type {
   AvailabilityResponse,
   Booking,
+  SpecialEvent,
   Table,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { useI18n } from '../i18n';
 import { Alert } from '../components/Alert';
 import {
   ArrowRightIcon,
@@ -68,6 +70,7 @@ function readInitialSearch(params: URLSearchParams): SearchState {
 
 export function HomePage() {
   const { user } = useAuth();
+  const { language, t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -90,6 +93,8 @@ export function HomePage() {
 
   const [selectedTable, setSelectedTable] = useState<Table | null>(null);
   const [notes, setNotes] = useState('');
+  const [promoCode, setPromoCode] = useState('');
+  const [events, setEvents] = useState<SpecialEvent[]>([]);
   const [bookingBusy, setBookingBusy] = useState(false);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [createdBooking, setCreatedBooking] = useState<Booking | null>(null);
@@ -159,6 +164,18 @@ export function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    const date = start.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      setEvents([]);
+      return;
+    }
+    api
+      .get<SpecialEvent[]>('/events', { query: { date } })
+      .then(setEvents)
+      .catch(() => setEvents([]));
+  }, [start]);
+
   const handleSearchSubmit = (event: FormEvent) => {
     event.preventDefault();
     void runSearch({
@@ -211,6 +228,7 @@ export function HomePage() {
     }
     setSelectedTable(table);
     setNotes('');
+    setPromoCode('');
   };
 
   const handleCreateBooking = async (event: FormEvent) => {
@@ -229,6 +247,8 @@ export function HomePage() {
         endsAt,
         partySize: clamp(Math.round(Number(partySize)), 1, 50),
         notes: notes.trim() ? notes.trim() : undefined,
+        promoCode: promoCode.trim() || undefined,
+        language,
       });
       setSelectedTable(null);
       setCreatedBooking(booking);
@@ -252,49 +272,51 @@ export function HomePage() {
   };
 
   const tables = availability?.tables ?? [];
+  const activeEvent = events[0] ?? null;
+  const depositPerSeatPaisa =
+    activeEvent?.depositPerSeatPaisa ?? ESTIMATED_DEPOSIT_PER_SEAT_PAISA;
   const estimatePaisa =
-    clamp(Math.round(Number(partySize)), 1, 50) * ESTIMATED_DEPOSIT_PER_SEAT_PAISA;
+    clamp(Math.round(Number(partySize)), 1, 50) * depositPerSeatPaisa;
 
   return (
     <>
       <section className="hero">
         <div className="container hero-inner">
           <div className="hero-copy">
-            <span className="eyebrow eyebrow--light">Aangan · table reservations</span>
+            <span className="eyebrow eyebrow--light">{t('Aangan · table reservations')}</span>
             <h1 className="hero-title">
-              A table for <em>every occasion.</em>
+              {t('A table for')} <em>{t('every occasion.')}</em>
             </h1>
             <p className="hero-lead">
-              Check live availability, reserve in a few taps, and confirm your table with a
-              deposit via eSewa or Khalti. Your confirmation lands straight in your inbox.
+              {t('Check live availability, reserve in a few taps, and confirm your table with a deposit via eSewa or Khalti. Your confirmation lands straight in your inbox.')}
             </p>
             <ul className="hero-points">
               <li>
-                <CalendarIcon size={16} /> Live availability
+                <CalendarIcon size={16} /> {t('Live availability')}
               </li>
               <li>
-                <ShieldIcon size={16} /> eSewa &amp; Khalti deposits
+                <ShieldIcon size={16} /> {t('eSewa & Khalti deposits')}
               </li>
               <li>
-                <ClockIcon size={16} /> Instant email confirmation
+                <ClockIcon size={16} /> {t('Instant email confirmation')}
               </li>
             </ul>
           </div>
 
-          <form className="search-card" onSubmit={handleSearchSubmit} aria-label="Find a table">
+          <form className="search-card" onSubmit={handleSearchSubmit} aria-label={t('Find a table')}>
             <div className="search-card-head">
               <div>
-                <h2>Find a table</h2>
-                <p>All times are in Nepal time (NPT, UTC+5:45).</p>
+                <h2>{t('Find a table')}</h2>
+                <p>{t('All times are in Nepal time (NPT, UTC+5:45).')}</p>
               </div>
               <span className="search-badge">
-                <UsersIcon size={15} /> {partySize || 0} guests
+                <UsersIcon size={15} /> {t('{n} guests', { n: partySize || 0 })}
               </span>
             </div>
             <div className="search-grid">
               <label className="field field--wide">
                 <span className="field-label">
-                  <CalendarIcon size={15} /> Date &amp; time
+                  <CalendarIcon size={15} /> {t('Date & time')}
                 </span>
                 <input
                   type="datetime-local"
@@ -305,7 +327,7 @@ export function HomePage() {
               </label>
               <label className="field">
                 <span className="field-label">
-                  <ClockIcon size={15} /> Duration
+                  <ClockIcon size={15} /> {t('Duration')}
                 </span>
                 <select
                   value={duration}
@@ -320,7 +342,7 @@ export function HomePage() {
               </label>
               <label className="field">
                 <span className="field-label">
-                  <UsersIcon size={15} /> Guests
+                  <UsersIcon size={15} /> {t('Guests')}
                 </span>
                 <input
                   type="number"
@@ -334,18 +356,18 @@ export function HomePage() {
               </label>
               <label className="field">
                 <span className="field-label">
-                  <PinIcon size={15} /> Area <span className="field-optional">optional</span>
+                  <PinIcon size={15} /> {t('Area')} <span className="field-optional">{t('optional')}</span>
                 </span>
                 <input
                   type="text"
                   value={area}
                   maxLength={100}
-                  placeholder="Window, Terrace…"
+                  placeholder={t('Window, Terrace…')}
                   onChange={(event) => setArea(event.target.value)}
                 />
               </label>
               <button type="submit" className="btn btn--primary search-submit" disabled={searching}>
-                {searching ? 'Searching…' : 'Find a table'}
+                {searching ? t('Searching…') : t('Find a table')}
                 <ArrowRightIcon size={17} />
               </button>
             </div>
@@ -355,27 +377,73 @@ export function HomePage() {
               </div>
             )}
             <p className="search-footnote">
-              Hold your table for a short window while you pay the deposit. Deposit:{' '}
-              <strong>{formatNprShort(estimatePaisa)}</strong> for {partySize || 0}{' '}
-              {Number(partySize) === 1 ? 'guest' : 'guests'} (estimated at{' '}
-              {formatNprShort(ESTIMATED_DEPOSIT_PER_SEAT_PAISA)} per seat; confirmed at
-              checkout).
+              {t('Hold your table for a short window while you pay the deposit.')}{' '}
+              {t('Estimated deposit')}:{' '}
+              <strong>{formatNprShort(estimatePaisa)}</strong>{' '}
+              {Number(partySize) === 1
+                ? t('for {n} guest', { n: partySize || 0 })
+                : t('for {n} guests', { n: partySize || 0 })}{' '}
+              ({formatNprShort(depositPerSeatPaisa)} {t('per seat; confirmed at checkout')}).
             </p>
           </form>
         </div>
       </section>
 
+      {events.length > 0 && (
+        <section className="section section--soft">
+          <div className="container">
+            <div className="section-head">
+              <div>
+                <span className="eyebrow">{t('Festival events')}</span>
+                <h2 className="section-title">{t('Festival set menus and special deposits')}</h2>
+              </div>
+            </div>
+            <div className="table-grid">
+              {events.map((specialEvent) => (
+                <article key={specialEvent.id} className="card stack">
+                  <span className="eyebrow">
+                    {specialEvent.startDate} – {specialEvent.endDate}
+                  </span>
+                  <h3>{specialEvent.name}</h3>
+                  {specialEvent.description && (
+                    <p className="muted">{specialEvent.description}</p>
+                  )}
+                  {specialEvent.depositPerSeatPaisa && (
+                    <p>
+                      {t('Estimated deposit')}:{' '}
+                      <strong>{formatNprShort(specialEvent.depositPerSeatPaisa)}</strong>{' '}
+                      {t('per seat; confirmed at checkout')}
+                    </p>
+                  )}
+                  {specialEvent.menuItems.length > 0 && (
+                    <ul className="event-menu-list">
+                      {specialEvent.menuItems.map((row) => (
+                        <li key={row.menuItem.id}>
+                          {row.menuItem.name} · {formatNprShort(row.menuItem.pricePaisa)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       <section className="section">
         <div className="container">
           <div className="section-head">
             <div>
-              <span className="eyebrow">Availability</span>
+              <span className="eyebrow">{t('Availability')}</span>
               <h2 className="section-title">
                 {searching && !availability
-                  ? 'Checking tables…'
+                  ? t('Checking tables…')
                   : tables.length > 0
-                    ? `${tables.length} ${tables.length === 1 ? 'table' : 'tables'} available`
-                    : 'Available tables'}
+                    ? t(tables.length === 1 ? '{n} table available' : '{n} tables available', {
+                        n: tables.length,
+                      })
+                    : t('Available tables')}
               </h2>
               {searchedSummary && (
                 <p className="section-sub">
@@ -384,7 +452,9 @@ export function HomePage() {
                     searchedSummary.endsAt,
                   )}{' '}
                   · {searchedSummary.partySize}{' '}
-                  {searchedSummary.partySize === 1 ? 'guest' : 'guests'}
+                  {searchedSummary.partySize === 1
+                    ? t('for {n} guest', { n: 1 })
+                    : t('for {n} guests', { n: searchedSummary.partySize })}
                   {searchedSummary.area ? ` · ${searchedSummary.area}` : ''}
                 </p>
               )}
@@ -395,7 +465,7 @@ export function HomePage() {
               onClick={reloadCurrentSearch}
               disabled={searching}
             >
-              Refresh
+              {t('Refresh')}
             </button>
           </div>
 
@@ -412,15 +482,12 @@ export function HomePage() {
               <span className="empty-emblem" aria-hidden="true">
                 <CalendarIcon size={22} />
               </span>
-              <h3>No tables for this time slot</h3>
+              <h3>{t('No tables for this time slot')}</h3>
               <p className="muted">
-                Every table that fits {searchedSummary.partySize}{' '}
-                {searchedSummary.partySize === 1 ? 'guest' : 'guests'}
-                {searchedSummary.area ? ` in ${searchedSummary.area}` : ''} is already
-                reserved. Try a different time, shorten the duration, or widen the area.
+                {t('Every table that fits this group is already reserved. Try a different time, shorten the duration, or widen the area.')}
               </p>
               <button type="button" className="btn btn--primary" onClick={resetToDefault}>
-                Try tomorrow evening
+                {t('Try tomorrow evening')}
               </button>
             </div>
           )}
@@ -431,11 +498,11 @@ export function HomePage() {
                 <article key={table.id} className="table-card">
                   <div className="table-card-top">
                     <div>
-                      <span className="table-card-kicker">Table</span>
+                      <span className="table-card-kicker">{t('Table')}</span>
                       <h3 className="table-card-name">{table.name}</h3>
                     </div>
                     <span className="capacity-pill">
-                      <UsersIcon size={14} /> Seats {table.capacity}
+                      <UsersIcon size={14} /> {t('Seats {n}', { n: table.capacity })}
                     </span>
                   </div>
                   <div className="table-card-meta">
@@ -444,7 +511,7 @@ export function HomePage() {
                         <PinIcon size={15} /> {table.area}
                       </span>
                     ) : (
-                      <span className="meta-line meta-line--muted">Main dining room</span>
+                      <span className="meta-line meta-line--muted">{t('Main dining room')}</span>
                     )}
                   </div>
                   <button
@@ -452,7 +519,7 @@ export function HomePage() {
                     className="btn btn--primary btn--full"
                     onClick={() => handleReserveClick(table)}
                   >
-                    Reserve {table.name}
+                    {t('Reserve {name}', { name: table.name })}
                     <ArrowRightIcon size={16} />
                   </button>
                 </article>
@@ -466,34 +533,25 @@ export function HomePage() {
         <div className="container">
           <div className="section-head section-head--center">
             <div>
-              <span className="eyebrow">How it works</span>
-              <h2 className="section-title">From craving to confirmed in three steps</h2>
+              <span className="eyebrow">{t('How it works')}</span>
+              <h2 className="section-title">{t('From craving to confirmed in three steps')}</h2>
             </div>
           </div>
           <ol className="steps-grid">
             <li className="step-card">
               <span className="step-number">01</span>
-              <h3>Pick a time and table</h3>
-              <p>
-                Search live availability for your party size. We only show tables that are
-                free for your whole window.
-              </p>
+              <h3>{t('Pick a time and table')}</h3>
+              <p>{t('Search live availability for your party size. We only show tables that are free for your whole window.')}</p>
             </li>
             <li className="step-card">
               <span className="step-number">02</span>
-              <h3>Hold it with a deposit</h3>
-              <p>
-                Reserve instantly and pay the per-seat deposit through eSewa or Khalti.
-                Your table is held while you check out.
-              </p>
+              <h3>{t('Hold it with a deposit')}</h3>
+              <p>{t('Reserve instantly and pay the per-seat deposit through eSewa or Khalti. Your table is held while you check out.')}</p>
             </li>
             <li className="step-card">
               <span className="step-number">03</span>
-              <h3>Get confirmed</h3>
-              <p>
-                Once the gateway verifies your payment, the booking is confirmed and a
-                confirmation email is on its way.
-              </p>
+              <h3>{t('Get confirmed')}</h3>
+              <p>{t('Once the gateway verifies your payment, the booking is confirmed and a confirmation email is on its way.')}</p>
             </li>
           </ol>
         </div>
@@ -519,8 +577,8 @@ export function HomePage() {
 
       {selectedTable && (
         <Modal
-          title={`Reserve table ${selectedTable.name}`}
-          subtitle="Review your details before we hold the table for you."
+          title={t('Reserve table {name}', { name: selectedTable.name })}
+          subtitle={t('Review your details before we hold the table for you.')}
           onClose={() => {
             if (!bookingBusy) setSelectedTable(null);
           }}
@@ -533,7 +591,7 @@ export function HomePage() {
                 onClick={() => setSelectedTable(null)}
                 disabled={bookingBusy}
               >
-                Back
+                {t('Back')}
               </button>
               <button
                 type="submit"
@@ -541,7 +599,7 @@ export function HomePage() {
                 className="btn btn--primary"
                 disabled={bookingBusy}
               >
-                {bookingBusy ? 'Holding table…' : 'Hold table & continue'}
+                {bookingBusy ? t('Holding table…') : t('Hold table & continue')}
               </button>
             </>
           }
@@ -549,7 +607,7 @@ export function HomePage() {
           <form id="booking-form" onSubmit={handleCreateBooking} className="stack">
             <div className="booking-summary">
               <div className="summary-row">
-                <span className="summary-label">Table</span>
+                <span className="summary-label">{t('Table')}</span>
                 <strong>
                   {selectedTable.name}
                   {selectedTable.area ? ` · ${selectedTable.area}` : ''}
@@ -557,7 +615,7 @@ export function HomePage() {
                 </strong>
               </div>
               <div className="summary-row">
-                <span className="summary-label">When</span>
+                <span className="summary-label">{t('When')}</span>
                 <strong>
                   {formatDateTimeRangeNpt(
                     nptInputToIso(start),
@@ -568,11 +626,11 @@ export function HomePage() {
                 </strong>
               </div>
               <div className="summary-row">
-                <span className="summary-label">Guests</span>
+                <span className="summary-label">{t('Guests')}</span>
                 <strong>{clamp(Math.round(Number(partySize)), 1, 50)}</strong>
               </div>
               <div className="summary-row">
-                <span className="summary-label">Estimated deposit</span>
+                <span className="summary-label">{t('Estimated deposit')}</span>
                 <strong>{formatNprShort(estimatePaisa)}</strong>
               </div>
             </div>
@@ -581,14 +639,27 @@ export function HomePage() {
 
             <label className="field">
               <span className="field-label">
-                Special requests <span className="field-optional">optional</span>
+                {t('Promo code')} <span className="field-optional">{t('optional')}</span>
+              </span>
+              <input
+                type="text"
+                value={promoCode}
+                onChange={(event) => setPromoCode(event.target.value.toUpperCase())}
+                placeholder={t('Enter promo code')}
+                maxLength={40}
+              />
+            </label>
+
+            <label className="field">
+              <span className="field-label">
+                {t('Special requests')} <span className="field-optional">{t('optional')}</span>
               </span>
               <textarea
                 rows={3}
                 maxLength={500}
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
-                placeholder="Birthday, window seat, allergies…"
+                placeholder={t('Birthday, window seat, allergies…')}
               />
               <span className="field-hint">{notes.length}/500</span>
             </label>
@@ -596,9 +667,7 @@ export function HomePage() {
             <p className="modal-note">
               <ClockIcon size={15} />
               <span>
-                Reserving holds {selectedTable.name} for a limited time. You&apos;ll choose
-                eSewa or Khalti on the next step to pay the deposit
-                {formatNprShort(estimatePaisa)} and confirm the booking.
+                {t('Reserving holds {name} for a limited time. You will choose eSewa or Khalti on the next step to pay the deposit {amount} and confirm the booking.', { name: selectedTable.name, amount: formatNprShort(estimatePaisa) })}
               </span>
             </p>
           </form>

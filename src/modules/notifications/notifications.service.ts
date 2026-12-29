@@ -104,10 +104,11 @@ export class NotificationsService {
     to: string,
     name: string,
     token: string,
+    language?: string,
   ): Promise<void> {
     await this.notificationsQueue.add(
       EMAIL_VERIFICATION_JOB,
-      { to, name, token },
+      { to, name, token, language },
       JOB_OPTIONS,
     );
   }
@@ -116,10 +117,11 @@ export class NotificationsService {
     to: string,
     name: string,
     token: string,
+    language?: string,
   ): Promise<void> {
     await this.notificationsQueue.add(
       PASSWORD_RESET_JOB,
-      { to, name, token },
+      { to, name, token, language },
       JOB_OPTIONS,
     );
   }

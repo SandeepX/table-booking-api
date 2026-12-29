@@ -37,6 +37,11 @@ export interface CreateBookingData {
   depositAmountPaisa: number;
   paymentDueAt: Date | null;
   notes: string | null;
+  checkInCode: string | null;
+  language: string;
+  promoCodeId: string | null;
+  discountAmountPaisa: number;
+  specialEventId: string | null;
   now: Date;
 }
 
@@ -149,6 +154,23 @@ export class BookingsRepository {
         );
       }
 
+      if (data.promoCodeId) {
+        const claimed = await tx.$queryRaw<Array<{ id: string }>>`
+          UPDATE "PromoCode"
+          SET "usedCount" = "usedCount" + 1, "updatedAt" = NOW()
+          WHERE id = ${data.promoCodeId}::uuid
+            AND "isActive" = true
+            AND ("maxUses" IS NULL OR "usedCount" < "maxUses")
+            AND ("validUntil" IS NULL OR "validUntil" > ${data.now})
+          RETURNING id
+        `;
+        if (claimed.length === 0) {
+          throw new ConflictException('Promo code is no longer available', {
+            errorCode: 'PROMO_UNAVAILABLE',
+          });
+        }
+      }
+
       if (data.status === BookingStatus.PENDING_PAYMENT) {
         await tx.booking.updateMany({
           where: {
@@ -234,6 +256,11 @@ export class BookingsRepository {
           depositAmountPaisa: data.depositAmountPaisa,
           paymentDueAt: data.paymentDueAt,
           notes: data.notes,
+          checkInCode: data.checkInCode,
+          language: data.language,
+          promoCodeId: data.promoCodeId,
+          discountAmountPaisa: data.discountAmountPaisa,
+          specialEventId: data.specialEventId,
           ...(extraTableIds.length > 0
             ? {
                 joinedTables: {
@@ -418,6 +445,13 @@ export class BookingsRepository {
   findByIdWithRelations(id: string): Promise<BookingWithRelations | null> {
     return this.prisma.booking.findUnique({
       where: { id },
+      include: BOOKING_INCLUDE,
+    });
+  }
+
+  findByCheckInCode(code: string): Promise<BookingWithRelations | null> {
+    return this.prisma.booking.findUnique({
+      where: { checkInCode: code },
       include: BOOKING_INCLUDE,
     });
   }

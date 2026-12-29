@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   IsDateString,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -71,4 +72,23 @@ export class CreateBookingDto {
   @IsString()
   @MaxLength(500)
   notes?: string | null;
+
+  @ApiPropertyOptional({
+    example: 'DASHAIN10',
+    maxLength: 40,
+    description: 'Promo code applied to the deposit',
+  })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(40)
+  promoCode?: string;
+
+  @ApiPropertyOptional({
+    enum: ['en', 'ne'],
+    description: 'Language for confirmation emails and SMS',
+  })
+  @IsOptional()
+  @IsIn(['en', 'ne'])
+  language?: 'en' | 'ne';
 }

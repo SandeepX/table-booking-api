@@ -1,11 +1,39 @@
+import { useEffect } from 'react';
 import { NavLink, Outlet, useNavigate, Link } from 'react-router-dom';
+import { api } from '../api/client';
+import type { User } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { useI18n } from '../i18n';
 import { ROLE_LABELS } from '../utils/format';
 import { LogoutIcon } from './icons';
 
 export function Layout() {
-  const { user, role, logout } = useAuth();
+  const { user, role, logout, updateUserLocal } = useAuth();
+  const { language, setLanguage, t } = useI18n();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (user?.preferredLanguage && user.preferredLanguage !== language) {
+      setLanguage(user.preferredLanguage);
+    }
+    // Sync once when the signed-in user changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  const toggleLanguage = async () => {
+    const next = language === 'en' ? 'ne' : 'en';
+    setLanguage(next);
+    if (user) {
+      try {
+        const updated = await api.patch<User>('/users/me', {
+          preferredLanguage: next,
+        });
+        updateUserLocal(updated);
+      } catch {
+        // The local language still changes even if the profile save fails.
+      }
+    }
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -25,20 +53,20 @@ export function Layout() {
             </span>
             <span className="brand-copy">
               <span className="brand-name">Aangan</span>
-              <span className="brand-tag">restaurant reservations</span>
+              <span className="brand-tag">{t('restaurant reservations')}</span>
             </span>
           </Link>
 
           <nav className="nav" aria-label="Main navigation">
             <NavLink to="/" end className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}>
-              Reserve
+              {t('Reserve')}
             </NavLink>
             {user && (
               <NavLink
                 to="/bookings"
                 className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
               >
-                {isStaff ? 'Bookings' : 'My bookings'}
+                {isStaff ? t('Bookings') : t('My bookings')}
               </NavLink>
             )}
             {user && (
@@ -46,7 +74,7 @@ export function Layout() {
                 to="/waitlist"
                 className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
               >
-                Waitlist
+                {t('Waitlist')}
               </NavLink>
             )}
             {isStaff && (
@@ -54,7 +82,7 @@ export function Layout() {
                 to="/day"
                 className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
               >
-                Day view
+                {t('Day view')}
               </NavLink>
             )}
             {isStaff && (
@@ -62,7 +90,7 @@ export function Layout() {
                 to="/analytics"
                 className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
               >
-                Analytics
+                {t('Analytics')}
               </NavLink>
             )}
             {isStaff && (
@@ -70,7 +98,15 @@ export function Layout() {
                 to="/refunds"
                 className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
               >
-                Refunds
+                {t('Refunds')}
+              </NavLink>
+            )}
+            {isStaff && (
+              <NavLink
+                to="/audit"
+                className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
+              >
+                {t('Audit log')}
               </NavLink>
             )}
             {isAdmin && (
@@ -99,6 +135,14 @@ export function Layout() {
             )}
             {isAdmin && (
               <NavLink
+                to="/admin/promotions"
+                className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
+              >
+                {t('Promos & events')}
+              </NavLink>
+            )}
+            {isAdmin && (
+              <NavLink
                 to="/admin/users"
                 className={({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`}
               >
@@ -108,6 +152,15 @@ export function Layout() {
           </nav>
 
           <div className="header-account">
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={() => void toggleLanguage()}
+              aria-label="Change language"
+              title="Change language"
+            >
+              {language === 'en' ? 'नेपाली' : 'English'}
+            </button>
             {user ? (
               <>
                 <NavLink to="/profile" className="account-chip" title="Your profile">
@@ -132,10 +185,10 @@ export function Layout() {
             ) : (
               <>
                 <NavLink to="/login" className="btn btn--ghost btn--sm">
-                  Sign in
+                  {t('Sign in')}
                 </NavLink>
                 <NavLink to="/register" className="btn btn--primary btn--sm">
-                  Create account
+                  {t('Create account')}
                 </NavLink>
               </>
             )}

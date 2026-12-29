@@ -21,7 +21,7 @@ export const PAYMENT_INCLUDE = {
       endsAt: true,
       depositAmountPaisa: true,
       paymentDueAt: true,
-      table: { select: { id: true, name: true } },
+      table: { select: { id: true, name: true, branchId: true } },
     },
   },
 } satisfies Prisma.PaymentInclude;
@@ -39,7 +39,7 @@ export const REFUND_QUEUE_INCLUDE = {
       cancelledAt: true,
       cancellationReason: true,
       customer: { select: { id: true, name: true, email: true, phone: true } },
-      table: { select: { id: true, name: true } },
+      table: { select: { id: true, name: true, branchId: true } },
     },
   },
   refundedBy: { select: { id: true, name: true } },

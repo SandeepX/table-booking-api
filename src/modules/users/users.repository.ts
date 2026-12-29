@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { Prisma, Role, User } from '../../generated/prisma/client';
 
@@ -10,20 +11,23 @@ export const PUBLIC_USER_SELECT = {
   role: true,
   branchId: true,
   isActive: true,
+  preferredLanguage: true,
+  noShowCount: true,
   createdAt: true,
   updatedAt: true,
 } as const;
 
-export interface PublicUser {
-  id: string;
-  email: string;
-  name: string;
-  phone: string | null;
-  role: Role;
-  branchId: string | null;
-  isActive: boolean;
-  createdAt: Date;
-  updatedAt: Date;
+export type PublicUserRow = Prisma.UserGetPayload<{
+  select: typeof PUBLIC_USER_SELECT;
+}>;
+
+export interface PublicUser extends PublicUserRow {
+  /** True when the customer has reached the repeat no-show threshold. */
+  repeatNoShow: boolean;
+}
+
+export function fromPublicUserRow(row: PublicUserRow, threshold: number): PublicUser {
+  return { ...row, repeatNoShow: row.noShowCount >= threshold };
 }
 
 export function toPublicUser(user: User): PublicUser {
@@ -35,6 +39,9 @@ export function toPublicUser(user: User): PublicUser {
     role: user.role,
     branchId: user.branchId,
     isActive: user.isActive,
+    preferredLanguage: user.preferredLanguage,
+    noShowCount: user.noShowCount,
+    repeatNoShow: user.noShowCount >= 2,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };
@@ -54,6 +61,7 @@ export interface CreateUserData {
 export interface UpdateProfileData {
   name?: string;
   phone?: string | null;
+  preferredLanguage?: string;
 }
 
 export interface AdminUpdateUserData extends UpdateProfileData {
@@ -72,7 +80,14 @@ export interface ListUsersParams {
 
 @Injectable()
 export class UsersRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly noShowThreshold: number;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    config: ConfigService,
+  ) {
+    this.noShowThreshold = config.get<number>('NO_SHOW_FLAG_THRESHOLD', 2);
+  }
 
   findByEmail(email: string): Promise<User | null> {
     return this.prisma.user.findUnique({ where: { email } });
@@ -86,11 +101,12 @@ export class UsersRepository {
     return this.prisma.user.findUnique({ where: { id } });
   }
 
-  findPublicById(id: string): Promise<PublicUser | null> {
-    return this.prisma.user.findUnique({
+  async findPublicById(id: string): Promise<PublicUser | null> {
+    const row = await this.prisma.user.findUnique({
       where: { id },
       select: PUBLIC_USER_SELECT,
     });
+    return row ? fromPublicUserRow(row, this.noShowThreshold) : null;
   }
 
   create(data: CreateUserData): Promise<User> {
@@ -123,15 +139,19 @@ export class UsersRepository {
     });
   }
 
-  updateProfile(id: string, data: UpdateProfileData): Promise<PublicUser> {
-    return this.prisma.user.update({
+  async updateProfile(id: string, data: UpdateProfileData): Promise<PublicUser> {
+    const row = await this.prisma.user.update({
       where: { id },
       data: {
         ...(data.name !== undefined ? { name: data.name } : {}),
         ...(data.phone !== undefined ? { phone: data.phone } : {}),
+        ...(data.preferredLanguage !== undefined
+          ? { preferredLanguage: data.preferredLanguage }
+          : {}),
       },
       select: PUBLIC_USER_SELECT,
     });
+    return fromPublicUserRow(row, this.noShowThreshold);
   }
 
   /** Updates the password hash and revokes every refresh token for the user. */
@@ -176,7 +196,10 @@ export class UsersRepository {
       this.prisma.user.count({ where }),
     ]);
 
-    return { users, total };
+    return {
+      users: users.map((row) => fromPublicUserRow(row, this.noShowThreshold)),
+      total,
+    };
   }
 
   countActiveAdmins(): Promise<number> {
@@ -189,13 +212,16 @@ export class UsersRepository {
    * Admin update. Deactivation revokes all refresh tokens in the same
    * transaction so the user cannot mint new access tokens.
    */
-  adminUpdate(id: string, data: AdminUpdateUserData): Promise<PublicUser> {
+  async adminUpdate(id: string, data: AdminUpdateUserData): Promise<PublicUser> {
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.user.update({
         where: { id },
         data: {
           ...(data.name !== undefined ? { name: data.name } : {}),
           ...(data.phone !== undefined ? { phone: data.phone } : {}),
+          ...(data.preferredLanguage !== undefined
+            ? { preferredLanguage: data.preferredLanguage }
+            : {}),
           ...(data.role !== undefined ? { role: data.role } : {}),
           ...(data.branchId !== undefined ? { branchId: data.branchId } : {}),
           ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
@@ -208,7 +234,7 @@ export class UsersRepository {
           data: { revokedAt: new Date() },
         });
       }
-      return updated;
+      return fromPublicUserRow(updated, this.noShowThreshold);
     });
   }
 
