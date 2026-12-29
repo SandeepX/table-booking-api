@@ -7,7 +7,7 @@ export function normalizeLanguage(value?: string | null): Language {
 export const bookingEmailCopy = {
   en: {
     hello: (name: string) => `Hi ${name},`,
-    brand: 'Aangan',
+    brand: 'Mr. Incognito',
     heading: {
       confirmation: 'Your table booking is confirmed',
       reminder: 'Reminder: your table is coming up soon',
@@ -43,7 +43,7 @@ export const bookingEmailCopy = {
   },
   ne: {
     hello: (name: string) => `नमस्ते ${name},`,
-    brand: 'आँगन',
+    brand: 'Mr. Incognito',
     heading: {
       confirmation: 'तपाईंको टेबल बुकिङ पक्का भयो',
       reminder: 'सम्झना: तपाईंको टेबलको समय नजिकिँदैछ',
@@ -89,7 +89,7 @@ export const waitlistEmailCopy = {
     link: 'Book it now',
     afterLink: 'before someone else takes it.',
     hold: 'This offer is held for 30 minutes. After that, the next guest on the waitlist is notified.',
-    brand: 'Aangan',
+    brand: 'Mr. Incognito',
   },
   ne: {
     hello: (name: string) => `नमस्ते ${name},`,
@@ -99,20 +99,20 @@ export const waitlistEmailCopy = {
     link: 'अहिले बुक गर्नुहोस्',
     afterLink: 'अरूले लिनु अघि।',
     hold: 'यो अवसर ३० मिनेटका लागि राखिएको छ। त्यसपछि पर्खाइ सूचीको अर्को पाहुनालाई जानकारी दिइनेछ।',
-    brand: 'आँगन',
+    brand: 'Mr. Incognito',
   },
 } as const;
 
 export const authEmailCopy = {
   en: {
     hello: (name: string) => `Hi ${name},`,
-    brand: 'Aangan',
-    verifySubject: 'Verify your Aangan email address',
-    verifyBody: 'Confirm your email address to finish setting up your Aangan account:',
+    brand: 'Mr. Incognito',
+    verifySubject: 'Verify your Mr. Incognito email address',
+    verifyBody: 'Confirm your email address to finish setting up your Mr. Incognito account:',
     verifyLink: 'Verify email',
     verifyFoot:
       'This link expires in 24 hours. If you did not create an account, you can ignore this email.',
-    resetSubject: 'Reset your Aangan password',
+    resetSubject: 'Reset your Mr. Incognito password',
     resetBody: 'Use the link below to choose a new password:',
     resetLink: 'Reset password',
     resetFoot:
@@ -120,13 +120,13 @@ export const authEmailCopy = {
   },
   ne: {
     hello: (name: string) => `नमस्ते ${name},`,
-    brand: 'आँगन',
-    verifySubject: 'आँगन इमेल ठेगाना प्रमाणित गर्नुहोस्',
-    verifyBody: 'आँगन खाता पूरा गर्न आफ्नो इमेल ठेगाना प्रमाणित गर्नुहोस्:',
+    brand: 'Mr. Incognito',
+    verifySubject: 'Mr. Incognito इमेल ठेगाना प्रमाणित गर्नुहोस्',
+    verifyBody: 'Mr. Incognito खाता पूरा गर्न आफ्नो इमेल ठेगाना प्रमाणित गर्नुहोस्:',
     verifyLink: 'इमेल प्रमाणित गर्नुहोस्',
     verifyFoot:
       'यो लिंक २४ घण्टामा समाप्त हुन्छ। खाता नबनाउनुभएको भए यो इमेल बेवास्ता गर्नुहोस्।',
-    resetSubject: 'आँगन पासवर्ड रिसेट गर्नुहोस्',
+    resetSubject: 'Mr. Incognito पासवर्ड रिसेट गर्नुहोस्',
     resetBody: 'नयाँ पासवर्ड रोज्न तलको लिंक प्रयोग गर्नुहोस्:',
     resetLink: 'पासवर्ड रिसेट गर्नुहोस्',
     resetFoot:

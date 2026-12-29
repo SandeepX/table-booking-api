@@ -14,7 +14,7 @@ const STORAGE_KEY = 'aangan.language';
 
 // English strings are the keys; Nepali is the translation.
 const NE: Record<string, string> = {
-  'Aangan · table reservations': 'आँगन · टेबल बुकिङ',
+  'Mr. Incognito · table reservations': 'Mr. Incognito · टेबल बुकिङ',
   'restaurant reservations': 'रेस्टुरेन्ट टेबल बुकिङ',
   'A table for': 'हरेक अवसरका लागि',
   'every occasion.': 'टेबल।',
@@ -94,9 +94,9 @@ const NE: Record<string, string> = {
   'Email': 'इमेल',
   'Password': 'पासवर्ड',
   'Signing in…': 'साइन इन हुँदैछ…',
-  'New to Aangan?': 'आँगनमा नयाँ हुनुहुन्छ?',
+  'New to Mr. Incognito?': 'Mr. Incognito मा नयाँ हुनुहुन्छ?',
   'Create a free account': 'निःशुल्क खाता बनाउनुहोस्',
-  'Join Aangan': 'आँगनमा सामेल हुनुहोस्',
+  'Join Mr. Incognito': 'Mr. Incognito मा सामेल हुनुहोस्',
   'Reserve now,': 'अहिले बुक गर्नुहोस्,',
   'relax later.': 'पछि आराम गर्नुहोस्।',
   'Create a free account to book tables, hold them while you pay the deposit, and keep every reservation in one place.':

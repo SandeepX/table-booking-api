@@ -51,7 +51,7 @@ export class SmsService {
     const lang = normalizeLanguage(booking.language);
     const when = formatNpt(booking.startsAt);
     const table = booking.table.name;
-    const brand = lang === 'ne' ? 'आँगन' : 'Aangan';
+    const brand = 'Mr. Incognito';
     let message: string;
     if (lang === 'ne') {
       const body = {
@@ -90,8 +90,8 @@ export class SmsService {
     const when = formatNpt(startsAt);
     const message =
       lang === 'ne'
-        ? `आँगन: ${name}, ${when} आसपास ${partySize} जनाको टेबल खाली छ। ३० मिनेटभित्र बुक गर्नुहोस्: ${this.frontendUrl}/`
-        : `Aangan: ${name}, a table for ${partySize} is free around ${when}. Book within 30 min: ${this.frontendUrl}/`;
+        ? `Mr. Incognito: ${name}, ${when} आसपास ${partySize} जनाको टेबल खाली छ। ३० मिनेटभित्र बुक गर्नुहोस्: ${this.frontendUrl}/`
+        : `Mr. Incognito: ${name}, a table for ${partySize} is free around ${when}. Book within 30 min: ${this.frontendUrl}/`;
     await this.send(to, message);
   }
 

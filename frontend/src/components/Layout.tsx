@@ -47,12 +47,12 @@ export function Layout() {
     <div className="app-shell">
       <header className="site-header">
         <div className="container header-inner">
-          <Link to="/" className="brand" aria-label="Aangan home">
+          <Link to="/" className="brand" aria-label="Mr. Incognito home">
             <span className="brand-mark" aria-hidden="true">
-              A
+              M
             </span>
             <span className="brand-copy">
-              <span className="brand-name">Aangan</span>
+              <span className="brand-name">Mr. Incognito</span>
               <span className="brand-tag">{t('restaurant reservations')}</span>
             </span>
           </Link>
@@ -204,15 +204,14 @@ export function Layout() {
         <div className="container footer-inner">
           <div className="footer-brand">
             <span className="brand-mark brand-mark--small" aria-hidden="true">
-              A
+              M
             </span>
             <span>
-              <strong>Aangan</strong> · Table reservations, deposits & confirmations
+              <strong>Mr. Incognito</strong> · Table reservations, deposits & confirmations
             </span>
           </div>
           <div className="footer-meta">
-            <span>NestJS · PostgreSQL · Redis</span>
-            <span>Payments via eSewa &amp; Khalti</span>
+            <span>Built by Mr. Incognito</span>
           </div>
         </div>
       </footer>

@@ -281,7 +281,7 @@ describe('Audit, promos/events, QR check-in, SMS, language and no-shows (e2e)', 
     const sms = await waitFor(() =>
       smsService.sentMessages.find((m) => m.to === '+9779800001234'),
     );
-    expect(sms.message).toContain('आँगन');
+    expect(sms.message).toContain('Mr. Incognito');
     expect(sms.message).toContain(code);
 
     // Staff from another branch cannot check in this booking.

@@ -283,7 +283,7 @@ export function HomePage() {
       <section className="hero">
         <div className="container hero-inner">
           <div className="hero-copy">
-            <span className="eyebrow eyebrow--light">{t('Aangan · table reservations')}</span>
+            <span className="eyebrow eyebrow--light">{t('Mr. Incognito · table reservations')}</span>
             <h1 className="hero-title">
               {t('A table for')} <em>{t('every occasion.')}</em>
             </h1>

@@ -74,7 +74,7 @@ export function RegisterPage() {
     <section className="auth-page">
       <div className="container auth-grid">
         <aside className="auth-aside">
-          <span className="eyebrow eyebrow--light">Join Aangan</span>
+          <span className="eyebrow eyebrow--light">Join Mr. Incognito</span>
           <h1>
             Reserve now, <em>relax later.</em>
           </h1>
