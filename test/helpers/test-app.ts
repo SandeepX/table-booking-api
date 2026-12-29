@@ -4,6 +4,8 @@ import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { PrismaService } from '../../src/infra/prisma/prisma.service';
 
+export const DEFAULT_BRANCH_ID = '00000000-0000-4000-8000-000000000001';
+
 export type TestAppCustomizer = (
   builder: TestingModuleBuilder,
 ) => TestingModuleBuilder;
@@ -39,10 +41,33 @@ export async function createTestApp(
   return app;
 }
 
-/** Truncates all application tables between tests (keeps schema and migrations). */
+/**
+ * Truncates all application tables between tests and recreates the default
+ * branch with all-week opening hours (00:00-24:00 NPT) so booking tests do
+ * not depend on the wall clock.
+ */
 export async function resetDatabase(app: INestApplication): Promise<void> {
   const prisma = app.get(PrismaService);
   await prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE "Payment", "Booking", "Table", "RefreshToken", "User" RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE "Payment", "BookingItem", "BookingTable", "Review", "WaitlistEntry", "MenuItem", "Booking", "Table", "RefreshToken", "AuthToken", "User", "Holiday", "OpeningHour", "Branch" RESTART IDENTITY CASCADE',
   );
+  await prisma.branch.create({
+    data: {
+      id: DEFAULT_BRANCH_ID,
+      name: 'Main Branch',
+      address: 'Kathmandu',
+      isActive: true,
+    },
+  });
+  for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek += 1) {
+    await prisma.openingHour.create({
+      data: {
+        branchId: DEFAULT_BRANCH_ID,
+        dayOfWeek,
+        openMinute: 0,
+        closeMinute: 1440,
+        isClosed: false,
+      },
+    });
+  }
 }

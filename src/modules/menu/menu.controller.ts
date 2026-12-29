@@ -24,7 +24,10 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import {
+  CurrentUser,
+  OptionalCurrentUser,
+} from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../common/interfaces/request-context.interface';
@@ -49,8 +52,11 @@ export class MenuController {
   @Get('menu')
   @ApiOperation({ summary: 'List menu items for a branch (public: active items only unless includeInactive=true)' })
   @ApiOkResponse({ type: [MenuItemResponseDto] })
-  list(@Query() query: ListMenuQueryDto): Promise<MenuItem[]> {
-    return this.menuService.list(query);
+  list(
+    @Query() query: ListMenuQueryDto,
+    @OptionalCurrentUser() user: AuthenticatedUser | null,
+  ): Promise<MenuItem[]> {
+    return this.menuService.list(query, user);
   }
 
   @Post('menu')

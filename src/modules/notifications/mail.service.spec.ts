@@ -55,7 +55,7 @@ describe('MailService', () => {
     expect(service.sentMessages).toHaveLength(1);
     const mail = service.sentMessages[0];
     expect(mail.to).toBe('customer@example.com');
-    expect(mail.subject).toContain('Booking confirmed: T1');
+    expect(mail.subject).toContain('Your table booking is confirmed: T1');
     expect(mail.subject).toContain('30 Dec 2026');
     expect(mail.text).toContain(booking.id);
     expect(mail.text).toContain('Table: T1 (Window)');

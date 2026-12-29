@@ -90,10 +90,15 @@ export class TablesService {
     // Only admins may see out-of-service tables or filter by isActive;
     // everyone else is always restricted to active tables.
     const isActive = actor.role === Role.ADMIN ? query.isActive : true;
+    let branchId = query.branchId;
+    if (actor.role === Role.STAFF) {
+      this.branches.assertStaffBranch(actor, query.branchId);
+      branchId = actor.branchId ?? undefined;
+    }
     const { tables, total } = await this.tables.list({
       skip,
       take,
-      branchId: query.branchId,
+      branchId,
       isActive,
       area: query.area,
       minCapacity: query.minCapacity,
@@ -105,6 +110,11 @@ export class TablesService {
   async getById(id: string, actor: AuthenticatedUser): Promise<Table> {
     const table = await this.tables.findById(id);
     if (!table || (actor.role !== Role.ADMIN && !table.isActive)) {
+      throw new NotFoundException('Table not found', {
+        errorCode: 'TABLE_NOT_FOUND',
+      });
+    }
+    if (actor.role === Role.STAFF && table.branchId !== actor.branchId) {
       throw new NotFoundException('Table not found', {
         errorCode: 'TABLE_NOT_FOUND',
       });

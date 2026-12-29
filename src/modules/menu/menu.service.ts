@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -27,12 +28,27 @@ export class MenuService {
     private readonly branches: BranchesService,
   ) {}
 
-  async list(query: ListMenuQueryDto): Promise<MenuItem[]> {
-    const branchId = await this.branches.resolveBranchId(query.branchId);
+  async list(
+    query: ListMenuQueryDto,
+    actor: AuthenticatedUser | null,
+  ): Promise<MenuItem[]> {
+    let branchId: string;
+    let includeInactive = query.includeInactive;
+    if (actor?.role === Role.STAFF) {
+      // Staff can only read their own branch menu and its inactive items.
+      branchId = await this.branches.resolveAccessibleBranchId(
+        actor,
+        query.branchId,
+      );
+    } else {
+      branchId = await this.branches.resolveBranchId(query.branchId);
+      // Inactive items are only for admins (and staff, handled above).
+      if (actor?.role !== Role.ADMIN) includeInactive = false;
+    }
     return this.menu.list({
       branchId,
       category: query.category,
-      includeInactive: query.includeInactive,
+      includeInactive,
     });
   }
 
@@ -103,13 +119,28 @@ export class MenuService {
     actor: AuthenticatedUser,
   ): Promise<BookingWithRelations> {
     const booking = await this.menu.findBookingForItems(bookingId);
-    if (
-      !booking ||
-      (actor.role === Role.CUSTOMER && booking.customerId !== actor.id)
-    ) {
+    if (!booking) {
       throw new NotFoundException('Booking not found', {
         errorCode: 'BOOKING_NOT_FOUND',
       });
+    }
+    if (actor.role === Role.CUSTOMER && booking.customerId !== actor.id) {
+      throw new NotFoundException('Booking not found', {
+        errorCode: 'BOOKING_NOT_FOUND',
+      });
+    }
+    if (actor.role === Role.STAFF) {
+      if (!actor.branchId) {
+        throw new ForbiddenException(
+          'Staff account is not assigned to a branch',
+          { errorCode: 'STAFF_NO_BRANCH' },
+        );
+      }
+      if (booking.branchId !== actor.branchId) {
+        throw new NotFoundException('Booking not found', {
+          errorCode: 'BOOKING_NOT_FOUND',
+        });
+      }
     }
     if (
       booking.status !== BookingStatus.PENDING_PAYMENT &&

@@ -76,8 +76,9 @@ export class BookingsController {
   @ApiConflictResponse()
   createManual(
     @Body() dto: CreateManualBookingDto,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<BookingWithRelations> {
-    return this.bookingsService.createManual(dto);
+    return this.bookingsService.createManual(dto, user);
   }
 
   @Get()
@@ -103,8 +104,11 @@ export class BookingsController {
   @ApiOkResponse({ type: DayViewResponseDto })
   @ApiForbiddenResponse()
   @ApiBadRequestResponse()
-  dayView(@Query() query: DayViewQueryDto): Promise<DayViewResponseDto> {
-    return this.bookingsService.dayView(query.date, query.branchId);
+  dayView(
+    @Query() query: DayViewQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<DayViewResponseDto> {
+    return this.bookingsService.dayView(query.date, query.branchId, user);
   }
 
   @Get(':id')
@@ -152,8 +156,9 @@ export class BookingsController {
   updateStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateBookingStatusDto,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<BookingWithRelations> {
-    return this.bookingsService.updateStatus(id, dto);
+    return this.bookingsService.updateStatus(id, dto, user);
   }
 
   @Patch(':id/reschedule')
@@ -185,7 +190,8 @@ export class BookingsController {
   markArrival(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: MarkArrivalDto,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<BookingWithRelations> {
-    return this.bookingsService.markArrival(id, dto);
+    return this.bookingsService.markArrival(id, dto, user);
   }
 }

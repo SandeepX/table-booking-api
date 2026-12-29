@@ -91,6 +91,7 @@ describe('JwtAuthGuard', () => {
       id: 'user-1',
       email: 'staff@example.com',
       role: 'STAFF',
+      branchId: null,
     });
   });
 });

@@ -16,6 +16,7 @@ interface AccessTokenPayload {
   sub: string;
   email: string;
   role: AppRole;
+  branchId?: string | null;
   type: 'access';
   exp?: number;
 }
@@ -30,6 +31,9 @@ function isAccessTokenPayload(value: unknown): value is AccessTokenPayload {
     typeof payload.email === 'string' &&
     typeof payload.role === 'string' &&
     ROLES.includes(payload.role as AppRole) &&
+    (payload.branchId === undefined ||
+      payload.branchId === null ||
+      typeof payload.branchId === 'string') &&
     payload.type === 'access' &&
     typeof payload.exp === 'number'
   );
@@ -69,6 +73,7 @@ export class JwtAuthGuard implements CanActivate {
               id: payload.sub,
               email: payload.email,
               role: payload.role,
+              branchId: payload.branchId ?? null,
             };
           }
         } catch {
@@ -104,6 +109,7 @@ export class JwtAuthGuard implements CanActivate {
       id: payload.sub,
       email: payload.email,
       role: payload.role,
+      branchId: payload.branchId ?? null,
     };
     return true;
   }

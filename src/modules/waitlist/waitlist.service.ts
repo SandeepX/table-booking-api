@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -62,7 +63,10 @@ export class WaitlistService {
       });
     }
 
-    const branchId = await this.branches.resolveBranchId(dto.branchId);
+    const branchId = await this.branches.resolveAccessibleBranchId(
+      actor,
+      dto.branchId,
+    );
     await this.schedule.assertOpenForBookingInBranch(
       startsAt,
       endsAt,
@@ -89,9 +93,14 @@ export class WaitlistService {
   ): Promise<WaitlistEntryWithRelations[]> {
     await this.waitlist.expireStale(new Date());
     const isStaff = actor.role === Role.STAFF || actor.role === Role.ADMIN;
+    let branchId = query.branchId;
+    if (actor.role === Role.STAFF) {
+      this.branches.assertStaffBranch(actor, query.branchId);
+      branchId = actor.branchId ?? undefined;
+    }
     return this.waitlist.list({
       customerId: isStaff ? undefined : actor.id,
-      branchId: query.branchId,
+      branchId,
       status: query.status,
       date: query.date,
     });
@@ -114,9 +123,15 @@ export class WaitlistService {
   async updateStatus(
     id: string,
     dto: UpdateWaitlistStatusDto,
+    actor: AuthenticatedUser,
   ): Promise<WaitlistEntryWithRelations> {
     const entry = await this.waitlist.findById(id);
     if (!entry) {
+      throw new NotFoundException('Waitlist entry not found', {
+        errorCode: 'WAITLIST_NOT_FOUND',
+      });
+    }
+    if (actor.role === Role.STAFF && entry.branchId !== actor.branchId) {
       throw new NotFoundException('Waitlist entry not found', {
         errorCode: 'WAITLIST_NOT_FOUND',
       });
@@ -134,9 +149,11 @@ export class WaitlistService {
   }
 
   /**
-   * Called when a booking is cancelled and a slot opens. Notifies the first
-   * WAITING entries in the same branch whose time window overlaps and whose
-   * party fits the freed capacity. Each notified guest gets a 30-minute hold.
+   * Called when a booking is cancelled and a slot opens. Atomically claims
+   * the oldest matching WAITING guest in the same branch whose time window
+   * overlaps and whose party fits the freed capacity. Only that one guest
+   * gets the 30-minute hold and the email, so several guests cannot grab the
+   * same opening at once.
    */
   async notifyForFreedSlot(params: {
     branchId: string;
@@ -148,43 +165,38 @@ export class WaitlistService {
     if (params.startsAt.getTime() <= now.getTime() || params.capacity <= 0) {
       return 0;
     }
-    await this.waitlist.expireStale(now);
-    const matches = await this.waitlist.findWaitingMatches({
+    const expiresAt = new Date(
+      now.getTime() + NOTIFIED_HOLD_MINUTES * 60_000,
+    );
+    const claimed = await this.waitlist.claimNextWaitingMatch({
       branchId: params.branchId,
       startsAt: params.startsAt,
       endsAt: params.endsAt,
       capacity: params.capacity,
       now,
+      expiresAt,
     });
-    if (matches.length === 0) return 0;
+    if (!claimed) return 0;
 
-    const notifiedIds = matches.map((entry) => entry.id);
-    const expiresAt = new Date(
-      now.getTime() + NOTIFIED_HOLD_MINUTES * 60_000,
-    );
-    await this.waitlist.markNotified(notifiedIds, now, expiresAt);
-
-    for (const entry of matches) {
-      const to = entry.customer?.email ?? entry.guestEmail;
-      const name =
-        entry.customer?.name ?? entry.guestName ?? 'Guest';
-      if (!to) continue;
+    const to = claimed.customer?.email ?? claimed.guestEmail;
+    const name = claimed.customer?.name ?? claimed.guestName ?? 'Guest';
+    if (to) {
       try {
         await this.notifications.enqueueWaitlistOpening({
           to,
           name,
-          startsAt: entry.startsAt.toISOString(),
-          partySize: entry.partySize,
+          startsAt: claimed.startsAt.toISOString(),
+          partySize: claimed.partySize,
         });
       } catch (error) {
         this.logger.error(
-          `Failed to enqueue waitlist email for ${entry.id}: ${
+          `Failed to enqueue waitlist email for ${claimed.id}: ${
             error instanceof Error ? error.message : 'unknown error'
           }`,
         );
       }
     }
-    return matches.length;
+    return 1;
   }
 
   private async findVisible(
@@ -192,13 +204,28 @@ export class WaitlistService {
     actor: AuthenticatedUser,
   ): Promise<WaitlistEntryWithRelations> {
     const entry = await this.waitlist.findById(id);
-    if (
-      !entry ||
-      (actor.role === Role.CUSTOMER && entry.customerId !== actor.id)
-    ) {
+    if (!entry) {
       throw new NotFoundException('Waitlist entry not found', {
         errorCode: 'WAITLIST_NOT_FOUND',
       });
+    }
+    if (actor.role === Role.CUSTOMER && entry.customerId !== actor.id) {
+      throw new NotFoundException('Waitlist entry not found', {
+        errorCode: 'WAITLIST_NOT_FOUND',
+      });
+    }
+    if (actor.role === Role.STAFF) {
+      if (!actor.branchId) {
+        throw new ForbiddenException(
+          'Staff account is not assigned to a branch',
+          { errorCode: 'STAFF_NO_BRANCH' },
+        );
+      }
+      if (entry.branchId !== actor.branchId) {
+        throw new NotFoundException('Waitlist entry not found', {
+          errorCode: 'WAITLIST_NOT_FOUND',
+        });
+      }
     }
     return entry;
   }

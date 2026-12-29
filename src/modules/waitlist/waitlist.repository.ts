@@ -88,24 +88,68 @@ export class WaitlistRepository {
     return result.count;
   }
 
-  findWaitingMatches(params: {
+  /**
+   * Atomically claims the oldest matching WAITING entry for one freed slot:
+   * expires stale holds, locks the first candidate with FOR UPDATE SKIP LOCKED,
+   * and moves it to NOTIFIED with a short hold. Concurrent calls skip the
+   * locked row, so only one guest gets the slot.
+   */
+  async claimNextWaitingMatch(params: {
     branchId: string;
     startsAt: Date;
     endsAt: Date;
     capacity: number;
     now: Date;
-  }): Promise<WaitlistEntryWithRelations[]> {
-    return this.prisma.waitlistEntry.findMany({
-      where: {
-        branchId: params.branchId,
-        status: WaitlistStatus.WAITING,
-        partySize: { lte: params.capacity },
-        startsAt: { gt: params.now, lt: params.endsAt },
-        endsAt: { gt: params.startsAt },
-      },
-      include: WAITLIST_INCLUDE,
-      orderBy: [{ createdAt: 'asc' }],
-      take: 10,
+    expiresAt: Date;
+  }): Promise<WaitlistEntryWithRelations | null> {
+    const slotKey = `${params.branchId}|${params.startsAt.toISOString()}|${params.endsAt.toISOString()}`;
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize notifications for the same freed slot window.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${slotKey}))`;
+      await tx.waitlistEntry.updateMany({
+        where: {
+          status: WaitlistStatus.NOTIFIED,
+          expiresAt: { lte: params.now },
+        },
+        data: { status: WaitlistStatus.EXPIRED },
+      });
+      // One active hold per overlapping window: do not let several guests
+      // receive the same opening while a hold is still running.
+      const activeHold = await tx.waitlistEntry.findFirst({
+        where: {
+          branchId: params.branchId,
+          status: WaitlistStatus.NOTIFIED,
+          expiresAt: { gt: params.now },
+          startsAt: { lt: params.endsAt },
+          endsAt: { gt: params.startsAt },
+        },
+        select: { id: true },
+      });
+      if (activeHold) return null;
+      const rows = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id
+        FROM "WaitlistEntry"
+        WHERE "branchId" = ${params.branchId}::uuid
+          AND status = 'WAITING'::"WaitlistStatus"
+          AND "partySize" <= ${params.capacity}
+          AND "startsAt" > ${params.now}
+          AND "startsAt" < ${params.endsAt}
+          AND "endsAt" > ${params.startsAt}
+        ORDER BY "createdAt" ASC
+        FOR UPDATE SKIP LOCKED
+        LIMIT 1
+      `;
+      const row = rows[0];
+      if (!row) return null;
+      return tx.waitlistEntry.update({
+        where: { id: row.id },
+        data: {
+          status: WaitlistStatus.NOTIFIED,
+          notifiedAt: params.now,
+          expiresAt: params.expiresAt,
+        },
+        include: WAITLIST_INCLUDE,
+      });
     });
   }
 
@@ -124,13 +168,6 @@ export class WaitlistRepository {
     });
   }
 
-  /** Marks a batch as NOTIFIED with an expiry hold. */
-  async markNotified(ids: string[], now: Date, expiresAt: Date): Promise<void> {
-    await this.prisma.waitlistEntry.updateMany({
-      where: { id: { in: ids }, status: WaitlistStatus.WAITING },
-      data: { status: WaitlistStatus.NOTIFIED, notifiedAt: now, expiresAt },
-    });
-  }
 }
 
 export type { WaitlistEntry };

@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import type { AuthenticatedUser } from '../../common/interfaces/request-context.interface';
 import {
   BookingStatus,
   PaymentStatus,
@@ -55,8 +56,15 @@ export class AnalyticsService {
     private readonly schedule: ScheduleService,
   ) {}
 
-  async summary(query: AnalyticsQueryDto): Promise<AnalyticsSummary> {
-    const branchId = await this.branches.resolveBranchId(query.branchId);
+  async summary(
+    query: AnalyticsQueryDto,
+    actor: AuthenticatedUser,
+  ): Promise<AnalyticsSummary> {
+    // Staff always see only their home branch; naming another branch is rejected.
+    const branchId = await this.branches.resolveAccessibleBranchId(
+      actor,
+      query.branchId,
+    );
     const today = nptWallClock(new Date()).date;
     const to = query.to ?? today;
     const from =

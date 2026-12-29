@@ -18,6 +18,9 @@ export class UserResponseDto {
   @ApiProperty({ enum: Role, example: Role.CUSTOMER })
   role!: Role;
 
+  @ApiProperty({ format: 'uuid', nullable: true })
+  branchId!: string | null;
+
   @ApiProperty()
   isActive!: boolean;
 

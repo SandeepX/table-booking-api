@@ -256,11 +256,15 @@ export class TablesRepository {
   countUpcomingBlockingBookings(tableId: string, now: Date): Promise<number> {
     return this.prisma.booking.count({
       where: {
-        endsAt: { gt: now },
-        ...blockingBookingWhere(now),
-        OR: [
-          { tableId },
-          { joinedTables: { some: { tableId } } },
+        AND: [
+          { endsAt: { gt: now } },
+          blockingBookingWhere(now),
+          {
+            OR: [
+              { tableId },
+              { joinedTables: { some: { tableId } } },
+            ],
+          },
         ],
       },
     });
@@ -278,9 +282,16 @@ export class TablesRepository {
       const now = new Date();
       const upcoming = await tx.booking.count({
         where: {
-          endsAt: { gt: now },
-          ...blockingBookingWhere(now),
-          OR: [{ tableId: id }, { joinedTables: { some: { tableId: id } } }],
+          AND: [
+            { endsAt: { gt: now } },
+            blockingBookingWhere(now),
+            {
+              OR: [
+                { tableId: id },
+                { joinedTables: { some: { tableId: id } } },
+              ],
+            },
+          ],
         },
       });
       if (upcoming > 0) throw new TableHasUpcomingBookingsError(id);

@@ -20,7 +20,7 @@ interface SeedUser {
   role: Role;
 }
 
-async function seedUsers(): Promise<void> {
+async function seedUsers(branchId: string): Promise<void> {
   const users: SeedUser[] = [
     {
       email: process.env.SEED_ADMIN_EMAIL ?? 'admin@tablebooking.local',
@@ -56,12 +56,14 @@ async function seedUsers(): Promise<void> {
         name: user.name,
         phone: user.phone,
         role: user.role,
+        branchId: user.role === Role.STAFF ? branchId : null,
       },
       update: {
         passwordHash,
         name: user.name,
         phone: user.phone,
         role: user.role,
+        branchId: user.role === Role.STAFF ? branchId : null,
         isActive: true,
       },
     });
@@ -133,8 +135,8 @@ async function seedMenu(branchId: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  await seedUsers();
   const branchId = await seedBranches();
+  await seedUsers(branchId);
   await seedTables(branchId);
   await seedMenu(branchId);
 }

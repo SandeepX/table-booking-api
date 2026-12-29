@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -143,11 +144,14 @@ export class BookingsService {
    */
   async createManual(
     dto: CreateManualBookingDto,
+    actor: AuthenticatedUser,
   ): Promise<BookingWithRelations> {
     const startsAt = new Date(dto.startsAt);
     const endsAt = new Date(dto.endsAt);
     const now = new Date();
     this.assertBookingWindow(startsAt, endsAt, now);
+    // Staff may not create bookings for another branch, even via tableId.
+    this.branches.assertStaffBranch(actor, dto.branchId);
     const { tableId, extraTableIds, branchId } = await this.resolveTables({
       tableId: dto.tableId,
       branchId: dto.branchId,
@@ -156,6 +160,7 @@ export class BookingsService {
       partySize: dto.partySize,
       now,
     });
+    this.branches.assertStaffBranch(actor, branchId);
     await this.schedule.assertOpenForBookingInBranch(
       startsAt,
       endsAt,
@@ -221,14 +226,12 @@ export class BookingsService {
     await this.bookings.sweepExpiredHolds(now);
 
     const booking = await this.bookings.findByIdWithRelations(id);
-    if (
-      !booking ||
-      (actor.role === Role.CUSTOMER && booking.customerId !== actor.id)
-    ) {
+    if (!booking) {
       throw new NotFoundException('Booking not found', {
         errorCode: 'BOOKING_NOT_FOUND',
       });
     }
+    this.assertBookingAccess(booking, actor);
     if (
       booking.status !== BookingStatus.PENDING_PAYMENT &&
       booking.status !== BookingStatus.CONFIRMED
@@ -365,7 +368,11 @@ export class BookingsService {
    * Staff day timeline: operating window for the NPT date plus each active
    * table with its bookings for that day (including check-in/seated state).
    */
-  async dayView(date: string, branchId?: string): Promise<DayViewResponseDto> {
+  async dayView(
+    date: string,
+    branchId: string | undefined,
+    actor: AuthenticatedUser,
+  ): Promise<DayViewResponseDto> {
     const parsed = new Date(`${date}T00:00:00.000Z`);
     if (
       Number.isNaN(parsed.getTime()) ||
@@ -375,7 +382,10 @@ export class BookingsService {
         errorCode: 'INVALID_DATE',
       });
     }
-    const resolvedBranchId = await this.branches.resolveBranchId(branchId);
+    const resolvedBranchId = await this.branches.resolveAccessibleBranchId(
+      actor,
+      branchId,
+    );
     await this.bookings.sweepExpiredHolds(new Date());
     const [window, tables, dayBookings] = await Promise.all([
       this.schedule.getDayWindowForBranch(date, resolvedBranchId),
@@ -422,11 +432,17 @@ export class BookingsService {
     // Customers only ever see their own bookings, regardless of customerId.
     const customerId =
       actor.role === Role.CUSTOMER ? actor.id : query.customerId;
+    // Staff only ever see their own branch, regardless of branchId filter.
+    let branchId = query.branchId;
+    if (actor.role === Role.STAFF) {
+      this.branches.assertStaffBranch(actor, query.branchId);
+      branchId = actor.branchId ?? undefined;
+    }
     const { bookings, total } = await this.bookings.list({
       skip,
       take,
       customerId,
-      branchId: query.branchId,
+      branchId,
       tableId: query.tableId,
       status: query.status,
       source: query.source,
@@ -443,15 +459,12 @@ export class BookingsService {
   ): Promise<BookingWithRelations> {
     await this.bookings.sweepExpiredHolds(new Date());
     const booking = await this.bookings.findByIdWithRelations(id);
-    if (
-      !booking ||
-      (actor.role === Role.CUSTOMER && booking.customerId !== actor.id)
-    ) {
-      // 404 (not 403) so customers cannot probe other people's booking ids.
+    if (!booking) {
       throw new NotFoundException('Booking not found', {
         errorCode: 'BOOKING_NOT_FOUND',
       });
     }
+    this.assertBookingAccess(booking, actor);
     return booking;
   }
 
@@ -464,14 +477,12 @@ export class BookingsService {
     await this.bookings.sweepExpiredHolds(now);
 
     const booking = await this.bookings.findByIdWithRelations(id);
-    if (
-      !booking ||
-      (actor.role === Role.CUSTOMER && booking.customerId !== actor.id)
-    ) {
+    if (!booking) {
       throw new NotFoundException('Booking not found', {
         errorCode: 'BOOKING_NOT_FOUND',
       });
     }
+    this.assertBookingAccess(booking, actor);
 
     // Cancelling an already cancelled booking is idempotent.
     if (booking.status === BookingStatus.CANCELLED) return booking;
@@ -547,6 +558,7 @@ export class BookingsService {
   async updateStatus(
     id: string,
     dto: UpdateBookingStatusDto,
+    actor: AuthenticatedUser,
   ): Promise<BookingWithRelations> {
     const now = new Date();
     await this.bookings.sweepExpiredHolds(now);
@@ -557,6 +569,7 @@ export class BookingsService {
         errorCode: 'BOOKING_NOT_FOUND',
       });
     }
+    this.assertBookingAccess(booking, actor);
     if (booking.status === dto.status) return booking; // idempotent
     if (booking.status !== BookingStatus.CONFIRMED) {
       throw new ConflictException(
@@ -596,7 +609,15 @@ export class BookingsService {
   async markArrival(
     id: string,
     dto: MarkArrivalDto,
+    actor: AuthenticatedUser,
   ): Promise<BookingWithRelations> {
+    const existing = await this.bookings.findByIdWithRelations(id);
+    if (!existing) {
+      throw new NotFoundException('Booking not found', {
+        errorCode: 'BOOKING_NOT_FOUND',
+      });
+    }
+    this.assertBookingAccess(existing, actor);
     const updated = await this.bookings.markArrival(id, dto.state, new Date());
     if (!updated) {
       const latest = await this.bookings.findByIdWithRelations(id);
@@ -611,6 +632,34 @@ export class BookingsService {
       );
     }
     return updated;
+  }
+
+  /**
+   * Customers see only their own bookings. Staff see only bookings at their
+   * home branch; a booking at another branch is reported as not found.
+   */
+  private assertBookingAccess(
+    booking: BookingWithRelations,
+    actor: AuthenticatedUser,
+  ): void {
+    if (actor.role === Role.CUSTOMER && booking.customerId !== actor.id) {
+      throw new NotFoundException('Booking not found', {
+        errorCode: 'BOOKING_NOT_FOUND',
+      });
+    }
+    if (actor.role === Role.STAFF) {
+      if (!actor.branchId) {
+        throw new ForbiddenException(
+          'Staff account is not assigned to a branch',
+          { errorCode: 'STAFF_NO_BRANCH' },
+        );
+      }
+      if (booking.table.branchId !== actor.branchId) {
+        throw new NotFoundException('Booking not found', {
+          errorCode: 'BOOKING_NOT_FOUND',
+        });
+      }
+    }
   }
 
   private async assertTableFits(

@@ -89,7 +89,8 @@ export class WaitlistController {
   updateStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateWaitlistStatusDto,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<WaitlistEntryWithRelations> {
-    return this.waitlistService.updateStatus(id, dto);
+    return this.waitlistService.updateStatus(id, dto, user);
   }
 }

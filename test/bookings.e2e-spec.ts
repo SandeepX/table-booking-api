@@ -8,7 +8,11 @@ import {
   PaymentStatus,
   Role,
 } from '../src/generated/prisma/client';
-import { createTestApp, resetDatabase } from './helpers/test-app';
+import {
+  createTestApp,
+  DEFAULT_BRANCH_ID,
+  resetDatabase,
+} from './helpers/test-app';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -61,13 +65,17 @@ describe('Bookings (e2e)', () => {
     const user = await register(email, name);
     const updated = await prisma.user.update({
       where: { id: user.id },
-      data: { role },
+      data: {
+        role,
+        branchId: role === Role.STAFF ? DEFAULT_BRANCH_ID : null,
+      },
     });
     const accessToken = await jwtService.signAsync(
       {
         sub: updated.id,
         email: updated.email,
         role: updated.role,
+        branchId: updated.branchId,
         type: 'access',
       },
       { expiresIn: 900 },

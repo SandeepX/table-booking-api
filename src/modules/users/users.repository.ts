@@ -8,6 +8,7 @@ export const PUBLIC_USER_SELECT = {
   name: true,
   phone: true,
   role: true,
+  branchId: true,
   isActive: true,
   createdAt: true,
   updatedAt: true,
@@ -19,6 +20,7 @@ export interface PublicUser {
   name: string;
   phone: string | null;
   role: Role;
+  branchId: string | null;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -31,6 +33,7 @@ export function toPublicUser(user: User): PublicUser {
     name: user.name,
     phone: user.phone,
     role: user.role,
+    branchId: user.branchId,
     isActive: user.isActive,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
@@ -44,6 +47,7 @@ export interface CreateUserData {
   googleId?: string | null;
   phone?: string | null;
   role?: Role;
+  branchId?: string | null;
   emailVerifiedAt?: Date | null;
 }
 
@@ -54,6 +58,7 @@ export interface UpdateProfileData {
 
 export interface AdminUpdateUserData extends UpdateProfileData {
   role?: Role;
+  branchId?: string | null;
   isActive?: boolean;
 }
 
@@ -97,6 +102,7 @@ export class UsersRepository {
         googleId: data.googleId ?? null,
         phone: data.phone ?? null,
         role: data.role ?? Role.CUSTOMER,
+        branchId: data.branchId ?? null,
         emailVerifiedAt: data.emailVerifiedAt ?? null,
       },
     });
@@ -191,6 +197,7 @@ export class UsersRepository {
           ...(data.name !== undefined ? { name: data.name } : {}),
           ...(data.phone !== undefined ? { phone: data.phone } : {}),
           ...(data.role !== undefined ? { role: data.role } : {}),
+          ...(data.branchId !== undefined ? { branchId: data.branchId } : {}),
           ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
         },
         select: PUBLIC_USER_SELECT,
