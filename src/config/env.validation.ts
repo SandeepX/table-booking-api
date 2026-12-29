@@ -70,7 +70,7 @@ export const envSchema = z.object({
     .default('https://rc-epay.esewa.com.np/api/epay/main/v2/form'),
   ESEWA_STATUS_URL: z
     .url()
-    .default('https://rc-epay.esewa.com.np/api/epay/transaction/status/'),
+    .default('https://rc.esewa.com.np/api/epay/transaction/status/'),
 
   KHALTI_BASE_URL: z.url().default('https://dev.khalti.com/api/v2'),
   KHALTI_SECRET_KEY: z.string().min(1),

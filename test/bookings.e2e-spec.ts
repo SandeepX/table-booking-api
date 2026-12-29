@@ -294,6 +294,7 @@ describe('Bookings (e2e)', () => {
     const table = await makeTable('T1', 4);
 
     const dayStart = new Date(Date.now() + DAY);
+    dayStart.setUTCHours(6, 15, 0, 0); // 12:00 Nepal time, avoids midnight crossings
     const at = (hoursFromDayStart: number) =>
       new Date(dayStart.getTime() + hoursFromDayStart * HOUR);
     const create = (startHour: number, durationHours = 2) =>
@@ -366,6 +367,7 @@ describe('Bookings (e2e)', () => {
     const customer = await register();
     const table = await makeTable('T1', 4);
     const startsAt = new Date(Date.now() + DAY);
+    startsAt.setUTCHours(6, 15, 0, 0); // 12:00 Nepal time, avoids midnight crossings
     const endsAt = new Date(startsAt.getTime() + 2 * HOUR);
 
     const first = await api()
