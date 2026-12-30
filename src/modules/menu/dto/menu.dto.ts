@@ -182,6 +182,12 @@ export class MenuItemResponseDto {
   @ApiProperty()
   isActive!: boolean;
 
+  @ApiProperty({ nullable: true, description: 'Object-storage key of the image' })
+  imageKey!: string | null;
+
+  @ApiProperty({ nullable: true, description: 'Public URL of the image' })
+  imageUrl!: string | null;
+
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt!: Date;
 

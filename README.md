@@ -11,6 +11,7 @@ A full-stack table booking system for restaurants. It supports multiple branches
 - JWT access and refresh tokens, Argon2id password hashing
 - Nodemailer (SMTP in development via Mailpit)
 - eSewa ePay v2 and Khalti KPG-2 payment gateways
+- AWS S3 SDK with MinIO for menu and profile image storage
 - Swagger / OpenAPI at `/docs`
 - Jest + Supertest for end-to-end tests
 
@@ -20,8 +21,8 @@ A full-stack table booking system for restaurants. It supports multiple branches
 - Vite 8
 
 **Infrastructure**
-- Docker Compose for local development (PostgreSQL, Redis, Mailpit, API)
-- Isolated Docker Compose stack for end-to-end tests
+- Docker Compose for local development (PostgreSQL, Redis, Mailpit, MinIO, API)
+- Isolated Docker Compose stack for end-to-end tests (includes MinIO)
 - GitHub Actions CI (build backend and frontend, run migrations, run e2e tests)
 
 ## Features
@@ -67,7 +68,11 @@ A full-stack table booking system for restaurants. It supports multiple branches
   - Staff can update waitlist status
 - **Menu & pre-ordering**
   - Per-branch menu items (category, price in paisa, availability, active state)
+  - Menu item images stored in S3-compatible storage (JPEG, PNG or WebP, max 2 MB, checked by file content)
   - Customers can pre-order dishes for their booking; staff can update pre-orders
+- **Profile images**
+  - Each user can upload, replace and delete their own profile image (JPEG, PNG or WebP, max 2 MB)
+  - Images are served from the public MinIO URL; old files are deleted on replace or delete
 - **Reviews**
   - Customer review with 1–5 rating after a completed booking
   - Public review list with average rating
@@ -110,11 +115,15 @@ cp .env.example .env
 
 ### 2. Start infrastructure
 
-Start PostgreSQL (host port 5433), Redis (6379), and Mailpit (SMTP 1025, UI 8025):
+Start PostgreSQL (host port 5433), Redis (6379), Mailpit (SMTP 1025, UI 8025), and MinIO (API 9000, console 9001):
 
 ```bash
-docker compose up -d db redis mailpit
+docker compose up -d db redis mailpit minio minio-init
 ```
+
+`minio-init` runs once, creates the `S3_BUCKET` bucket, and sets a public-read policy that allows `GetObject` only (no listing and no anonymous writes).
+
+> The official `minio/minio` image is no longer published (the MinIO repository is archived), so the compose files pin the community rebuild `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` and `pgsty/mc:RELEASE.2026-12-26T00-00-00Z` for bucket setup. The API uses the standard AWS S3 SDK, so any S3-compatible store can replace MinIO by changing the `S3_*` variables.
 
 Or start the full API stack including database migration and API:
 
@@ -170,6 +179,7 @@ See `.env.example` for all variables. Important ones:
 - `MAIL_TRANSPORT` (`smtp` or `json`), `MAIL_HOST`, `MAIL_PORT`
 - `DEPOSIT_PER_SEAT_PAISA`, `BOOKING_HOLD_MINUTES`, `MAX_BOOKING_DURATION_MINUTES`, `MAX_ADVANCE_BOOKING_DAYS`
 - `ESEWA_*`, `KHALTI_*` payment gateway settings
+- `S3_ENDPOINT` (internal API URL), `S3_PUBLIC_URL` (browser-facing URL), `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_REGION`, `S3_FORCE_PATH_STYLE` for image storage
 
 Prices are stored in paisa (NPR 1 = 100 paisa).
 
@@ -188,6 +198,8 @@ Base path: `/api/v1`. Protected endpoints use `Authorization: Bearer <accessToke
 - `POST /bookings/:bookingId/payments`, `GET /payments/:id`
 - `GET /refunds`, `POST /refunds/:paymentId/complete`
 - `GET /menu`, `POST /menu`, `PATCH /menu/:id`, `DELETE /menu/:id`
+- `POST /menu/:id/image`, `PUT /menu/:id/image`, `DELETE /menu/:id/image` (admin)
+- `POST /users/me/image`, `PUT /users/me/image`, `DELETE /users/me/image` (own profile)
 - `POST /waitlist`, `GET /waitlist`, `POST /waitlist/:id/cancel`, `PATCH /waitlist/:id/status`
 - `GET /reviews`
 - `GET /analytics/summary?from=&to=&branchId=`
@@ -209,7 +221,7 @@ docker compose -f docker-compose.test.yml down -v
 
 ### End-to-end tests on the host
 
-Requires Node.js 24.9+, PostgreSQL `booking_test` database, and Redis. Create `.env.test` (see `test/setup-env.ts` and `.env.test` pattern) or export the same variables, then:
+Requires Node.js 24.9+, PostgreSQL `booking_test` database, Redis, and MinIO (with the `S3_BUCKET` bucket created and its public-read policy applied). Create `.env.test` (see `test/setup-env.ts` and `.env.test` pattern) or export the same variables, then:
 
 ```bash
 npx prisma generate
@@ -217,7 +229,7 @@ DATABASE_URL="postgresql://booking:booking_dev_password@localhost:5433/booking_t
 npm run test:e2e
 ```
 
-The e2e suite covers auth, users, tables, bookings, payments, refunds, notifications, branch isolation, joined-table overlap protection, and waitlist single-hold races.
+The e2e suite covers auth, users, tables, bookings, payments, refunds, notifications, branch isolation, joined-table overlap protection, waitlist single-hold races, and menu/profile image uploads, permissions, invalid files, replace and delete.
 
 ### Build checks
 

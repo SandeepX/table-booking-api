@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { ImageStorageService } from '../../infra/storage/image-storage.service';
 import { Prisma, Role, User } from '../../generated/prisma/client';
 
 export const PUBLIC_USER_SELECT = {
@@ -12,6 +13,7 @@ export const PUBLIC_USER_SELECT = {
   branchId: true,
   isActive: true,
   preferredLanguage: true,
+  imageKey: true,
   noShowCount: true,
   createdAt: true,
   updatedAt: true,
@@ -24,13 +26,26 @@ export type PublicUserRow = Prisma.UserGetPayload<{
 export interface PublicUser extends PublicUserRow {
   /** True when the customer has reached the repeat no-show threshold. */
   repeatNoShow: boolean;
+  /** Public URL of the profile image, or null when none is set. */
+  imageUrl: string | null;
 }
 
-export function fromPublicUserRow(row: PublicUserRow, threshold: number): PublicUser {
-  return { ...row, repeatNoShow: row.noShowCount >= threshold };
+export function fromPublicUserRow(
+  row: PublicUserRow,
+  threshold: number,
+  imageUrl: string | null = null,
+): PublicUser {
+  return {
+    ...row,
+    repeatNoShow: row.noShowCount >= threshold,
+    imageUrl,
+  };
 }
 
-export function toPublicUser(user: User): PublicUser {
+export function toPublicUser(
+  user: User,
+  imageUrl: string | null = null,
+): PublicUser {
   return {
     id: user.id,
     email: user.email,
@@ -40,6 +55,8 @@ export function toPublicUser(user: User): PublicUser {
     branchId: user.branchId,
     isActive: user.isActive,
     preferredLanguage: user.preferredLanguage,
+    imageKey: user.imageKey,
+    imageUrl,
     noShowCount: user.noShowCount,
     repeatNoShow: user.noShowCount >= 2,
     createdAt: user.createdAt,
@@ -85,8 +102,17 @@ export class UsersRepository {
   constructor(
     private readonly prisma: PrismaService,
     config: ConfigService,
+    private readonly images: ImageStorageService,
   ) {
     this.noShowThreshold = config.get<number>('NO_SHOW_FLAG_THRESHOLD', 2);
+  }
+
+  private mapPublic(row: PublicUserRow): PublicUser {
+    return fromPublicUserRow(
+      row,
+      this.noShowThreshold,
+      this.images.publicUrl(row.imageKey),
+    );
   }
 
   findByEmail(email: string): Promise<User | null> {
@@ -106,7 +132,7 @@ export class UsersRepository {
       where: { id },
       select: PUBLIC_USER_SELECT,
     });
-    return row ? fromPublicUserRow(row, this.noShowThreshold) : null;
+    return row ? this.mapPublic(row) : null;
   }
 
   create(data: CreateUserData): Promise<User> {
@@ -151,7 +177,19 @@ export class UsersRepository {
       },
       select: PUBLIC_USER_SELECT,
     });
-    return fromPublicUserRow(row, this.noShowThreshold);
+    return this.mapPublic(row);
+  }
+
+  async updateImageKey(
+    id: string,
+    imageKey: string | null,
+  ): Promise<PublicUser> {
+    const row = await this.prisma.user.update({
+      where: { id },
+      data: { imageKey },
+      select: PUBLIC_USER_SELECT,
+    });
+    return this.mapPublic(row);
   }
 
   /** Updates the password hash and revokes every refresh token for the user. */
@@ -197,7 +235,7 @@ export class UsersRepository {
     ]);
 
     return {
-      users: users.map((row) => fromPublicUserRow(row, this.noShowThreshold)),
+      users: users.map((row) => this.mapPublic(row)),
       total,
     };
   }
@@ -234,7 +272,7 @@ export class UsersRepository {
           data: { revokedAt: new Date() },
         });
       }
-      return fromPublicUserRow(updated, this.noShowThreshold);
+      return this.mapPublic(updated);
     });
   }
 

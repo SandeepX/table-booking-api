@@ -106,6 +106,10 @@ model User {
    */
   preferredLanguage String    @default("en") @db.VarChar(5)
   /**
+   * Object-storage key for the profile image (nullable).
+   */
+  imageKey          String?   @db.VarChar(255)
+  /**
    * Number of bookings this customer did not show up for.
    */
   noShowCount       Int       @default(0)
@@ -281,6 +285,10 @@ model MenuItem {
   pricePaisa  Int
   isAvailable Boolean  @default(true)
   isActive    Boolean  @default(true)
+  /**
+   * Object-storage key for the menu item image (nullable).
+   */
+  imageKey    String?  @db.VarChar(255)
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
 

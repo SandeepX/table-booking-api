@@ -165,7 +165,11 @@ export function Layout() {
               <>
                 <NavLink to="/profile" className="account-chip" title="Your profile">
                   <span className="account-avatar" aria-hidden="true">
-                    {user.name.trim().charAt(0).toUpperCase()}
+                    {user.imageUrl ? (
+                      <img src={user.imageUrl} alt="" />
+                    ) : (
+                      user.name.trim().charAt(0).toUpperCase()
+                    )}
                   </span>
                   <span className="account-copy">
                     <span className="account-name">{user.name.split(' ')[0]}</span>

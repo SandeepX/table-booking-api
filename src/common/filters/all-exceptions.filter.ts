@@ -58,6 +58,24 @@ function collectErrorText(error: unknown): string {
   return parts.join(' | ');
 }
 
+/** Maps multer upload errors (for example the 2 MB file size limit). */
+export function mapUploadError(error: unknown): MappedError | null {
+  const record = error as { name?: string; code?: string } | null;
+  if (!record || record.name !== 'MulterError') return null;
+  if (record.code === 'LIMIT_FILE_SIZE') {
+    return {
+      status: HttpStatus.PAYLOAD_TOO_LARGE,
+      code: 'IMAGE_TOO_LARGE',
+      message: 'Image must be 2 MB or smaller',
+    };
+  }
+  return {
+    status: HttpStatus.BAD_REQUEST,
+    code: 'INVALID_UPLOAD',
+    message: 'Image upload failed',
+  };
+}
+
 /**
  * Maps Prisma / PostgreSQL errors to HTTP responses.
  * Works for both PrismaClientKnownRequestError (P-codes) and raw pg errors
@@ -139,6 +157,7 @@ const STATUS_ERROR_NAMES: Record<number, string> = {
   404: 'Not Found',
   405: 'Method Not Allowed',
   409: 'Conflict',
+  413: 'Payload Too Large',
   415: 'Unsupported Media Type',
   422: 'Unprocessable Entity',
   429: 'Too Many Requests',
@@ -215,7 +234,23 @@ export class AllExceptionsFilter implements ExceptionFilter {
         }
       }
 
+      if (statusCode === HttpStatus.PAYLOAD_TOO_LARGE && !code) {
+        code = 'IMAGE_TOO_LARGE';
+        message = 'Image must be 2 MB or smaller';
+      }
+
       return { statusCode, error, code, message, ...base };
+    }
+
+    const uploadError = mapUploadError(exception);
+    if (uploadError) {
+      return {
+        statusCode: uploadError.status,
+        error: statusToErrorName(uploadError.status),
+        code: uploadError.code,
+        message: uploadError.message,
+        ...base,
+      };
     }
 
     const mapped = mapDatabaseError(exception);
