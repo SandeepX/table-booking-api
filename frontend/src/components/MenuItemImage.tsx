@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 export function MenuItemImage({
   src,
@@ -10,6 +10,9 @@ export function MenuItemImage({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
   const classes = ['menu-image', className].filter(Boolean).join(' ');
   if (src && !failed) {
     return (

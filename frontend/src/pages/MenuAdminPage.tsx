@@ -60,7 +60,9 @@ function MenuItemFormModal({
       setImageFile(null);
       return;
     }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    const allowedExt = /\.(jpe?g|png|webp)$/i.test(file.name);
+    if (!allowedTypes.includes(file.type) && !(file.type === '' && allowedExt)) {
       setError('Choose a JPEG, PNG or WebP image.');
       event.target.value = '';
       return;
