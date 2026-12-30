@@ -7,10 +7,6 @@ export interface DetectedImage {
   extension: ImageExtension;
 }
 
-/**
- * Detects the image type from the file bytes only (never from the filename or
- * the client-supplied Content-Type). Supports JPEG, PNG and WebP.
- */
 export function detectImageType(buffer: Buffer): DetectedImage | null {
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
     return { contentType: 'image/jpeg', extension: 'jpg' };

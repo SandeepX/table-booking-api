@@ -36,7 +36,6 @@ export interface FindAvailableTablesParams {
   endsAt: Date;
   partySize: number;
   area?: string;
-  /** Reference time for deciding whether an unpaid hold has expired. */
   now: Date;
 }
 
@@ -48,11 +47,6 @@ export interface FindFreeTablesParams {
   now: Date;
 }
 
-/**
- * A booking blocks its table if it is CONFIRMED, or if it is an unpaid hold
- * (PENDING_PAYMENT) whose paymentDueAt has not passed yet. Expired holds are
- * ignored here and are lazily swept inside the Bookings module.
- */
 export function blockingBookingWhere(now: Date): Prisma.BookingWhereInput {
   return {
     OR: [
@@ -63,7 +57,6 @@ export function blockingBookingWhere(now: Date): Prisma.BookingWhereInput {
   };
 }
 
-/** Raised when lowering capacity would conflict with an upcoming booking. */
 export class TableCapacityConflictError extends Error {
   constructor(readonly tableId: string) {
     super('Upcoming bookings exceed the new table capacity');
@@ -71,7 +64,6 @@ export class TableCapacityConflictError extends Error {
   }
 }
 
-/** Raised when deactivating would conflict with an upcoming booking. */
 export class TableHasUpcomingBookingsError extends Error {
   constructor(readonly tableId: string) {
     super('Table has upcoming active bookings');
@@ -87,7 +79,6 @@ export class TablesRepository {
     return this.prisma.table.findUnique({ where: { id } });
   }
 
-  /** All active tables ordered by name, for the staff day timeline. */
   listActive(branchId?: string): Promise<Table[]> {
     return this.prisma.table.findMany({
       where: {
@@ -134,9 +125,6 @@ export class TablesRepository {
     return this.prisma.$transaction(async (tx) => {
       const needsLock = data.capacity !== undefined || data.isActive === false;
       if (needsLock) {
-        // Serialise with booking creation (which also locks the Table row)
-        // so an admin cannot lower capacity or deactivate underneath a newly
-        // created booking.
         await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${id} FOR UPDATE`;
         const now = new Date();
         const blocking = {
@@ -209,7 +197,6 @@ export class TablesRepository {
     return { tables, total };
   }
 
-  /** Where-clause for tables free (primary or joined) during a window. */
   private freeTableWhere(params: {
     branchId: string;
     startsAt: Date;
@@ -245,7 +232,6 @@ export class TablesRepository {
     });
   }
 
-  /** All active free tables in a branch (any capacity), for auto-assignment. */
   findFreeTables(params: FindFreeTablesParams): Promise<Table[]> {
     return this.prisma.table.findMany({
       where: this.freeTableWhere(params),
@@ -277,7 +263,7 @@ export class TablesRepository {
         where: { id },
         select: { isActive: true },
       });
-      if (!table?.isActive) return; // idempotent
+      if (!table?.isActive) return;
 
       const now = new Date();
       const upcoming = await tx.booking.count({

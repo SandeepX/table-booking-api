@@ -36,7 +36,6 @@ export class NoShowService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit(): void {
-    // Tests call sweepNoShows() directly so timers do not keep Jest alive.
     if (process.env.NODE_ENV === 'test') return;
     this.timer = setInterval(() => {
       void this.sweepNoShows().catch((error) => {
@@ -55,12 +54,6 @@ export class NoShowService implements OnModuleInit, OnModuleDestroy {
     this.timer = null;
   }
 
-  /**
-   * Marks CONFIRMED bookings as NO_SHOW when the guest has not checked in by
-   * startsAt + NO_SHOW_GRACE_MINUTES. Keeps paid deposits (forfeits them),
-   * marks completed payments NOT_ELIGIBLE for refund, and increments the
-   * customer's no-show counter so repeat no-shows can be flagged.
-   */
   async sweepNoShows(now = new Date()): Promise<number> {
     const cutoff = new Date(now.getTime() - this.graceMinutes * 60_000);
     const candidates = await this.prisma.booking.findMany({
@@ -83,10 +76,6 @@ export class NoShowService implements OnModuleInit, OnModuleDestroy {
     return count;
   }
 
-  /**
-   * Atomically transitions a CONFIRMED booking to NO_SHOW. Returns null when
-   * the booking is not in a valid state (checked in, already changed, etc.).
-   */
   async markNoShow(
     id: string,
     opts: {
@@ -177,7 +166,6 @@ export class NoShowService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.notifications.cancelBookingReminder(id);
     } catch {
-      // Reminder cleanup is best effort.
     }
     return result.booking;
   }

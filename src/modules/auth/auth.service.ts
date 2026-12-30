@@ -22,11 +22,6 @@ import { RegisterDto } from './dto/register.dto';
 import { GoogleOAuthService } from './google-oauth.service';
 import { TokenService } from './token.service';
 
-/**
- * A valid argon2id hash of a random dummy value. Used to equalize password
- * verification time when the email does not exist (avoids user enumeration
- * via timing) without ever matching a user-supplied password.
- */
 const DUMMY_PASSWORD_HASH =
   '$argon2id$v=19$m=65536,t=3,p=4$/j29EkKhLP4i4vZqz4GOnw$AYw8JcChtcU37/NNaOIsAr5fyqiMP8E+rInmjF/1Pmg';
 
@@ -110,8 +105,6 @@ export class AuthService {
     const email = dto.email.trim().toLowerCase();
     const user = await this.users.findByEmail(email);
 
-    // Always run one argon2 verification so response timing does not reveal
-    // whether the email exists.
     const hashToVerify = user?.passwordHash ?? DUMMY_PASSWORD_HASH;
     const passwordValid = await argon2
       .verify(hashToVerify, dto.password)
@@ -188,7 +181,6 @@ export class AuthService {
         }
       } else {
         try {
-          // Google has already verified this email address.
           user = await this.users.create({
             email: profile.email,
             name: profile.name,
@@ -198,7 +190,6 @@ export class AuthService {
           });
         } catch (error) {
           if (!isUniqueConstraintError(error)) throw error;
-          // Concurrent first login for the same Google account/email.
           user = await this.users.findByGoogleId(profile.googleId);
           if (!user) {
             const racedByEmail = await this.users.findByEmail(profile.email);
@@ -234,7 +225,6 @@ export class AuthService {
     return { user: this.publicUser(user), ...tokens };
   }
 
-  /** Sends a password reset link. Always succeeds to avoid email enumeration. */
   async forgotPassword(email: string): Promise<{ message: string }> {
     const normalized = email.trim().toLowerCase();
     const user = await this.users.findByEmail(normalized);
@@ -260,7 +250,6 @@ export class AuthService {
     };
   }
 
-  /** Sets a new password from a valid, unused reset token. */
   async resetPassword(
     token: string,
     password: string,
@@ -295,7 +284,6 @@ export class AuthService {
     return { message: 'Password has been reset. Please sign in again.' };
   }
 
-  /** Confirms an email address from a valid, unused verification token. */
   async verifyEmail(token: string): Promise<{ message: string }> {
     const now = new Date();
     const stored = await this.authTokens.findValid(
@@ -318,7 +306,6 @@ export class AuthService {
     return { message: 'Email address verified.' };
   }
 
-  /** Sends a fresh verification link. Always succeeds to avoid enumeration. */
   async resendVerification(email: string): Promise<{ message: string }> {
     const normalized = email.trim().toLowerCase();
     const user = await this.users.findByEmail(normalized);
@@ -393,8 +380,6 @@ export class AuthService {
     try {
       await enqueue(email, name, rawToken);
     } catch (error) {
-      // Email delivery is queued; a queue failure must not fail registration
-      // or leak whether an account exists.
       this.logger.error(
         `Failed to enqueue ${type} email: ${
           error instanceof Error ? error.message : 'unknown error'

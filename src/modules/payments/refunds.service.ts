@@ -13,11 +13,6 @@ import {
 import { RefundQueueItem, PaymentsRepository } from './payments.repository';
 import { AuditService } from '../audit/audit.service';
 
-/**
- * Staff-facing refund queue for cancelled paid bookings. Refunds are fulfilled
- * manually at the payment gateway; this service records eligibility on cancel
- * and lets staff mark a pending refund as processed.
- */
 @Injectable()
 export class RefundsService {
   constructor(

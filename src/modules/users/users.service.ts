@@ -236,7 +236,7 @@ export class UsersService {
         errorCode: 'USER_NOT_FOUND',
       });
     }
-    if (!target.isActive) return; // idempotent soft delete
+    if (!target.isActive) return;
 
     if (target.role === Role.ADMIN) {
       const activeAdmins = await this.users.countActiveAdmins();

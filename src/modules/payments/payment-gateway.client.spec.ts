@@ -247,7 +247,6 @@ describe('PaymentGatewayClient', () => {
       expect(JSON.parse(init.body)).toEqual({ pidx: 'p1' });
       expect(init.headers.Authorization).toBe('Key live_secret_test');
 
-      // Expired transaction may come back as a 400 with a status body.
       fetchMock.mockResolvedValueOnce(
         jsonResponse(
           { pidx: 'p2', total_amount: 100_000, status: 'Expired' },

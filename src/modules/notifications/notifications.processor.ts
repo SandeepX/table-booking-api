@@ -94,7 +94,6 @@ export class NotificationsProcessor extends WorkerHost {
     }
 
     const { bookingId } = data as { bookingId: string };
-    // Load fresh state on every attempt so retries do not send stale details.
     const booking = await this.prisma.booking.findUnique({
       where: { id: bookingId },
       include: BOOKING_INCLUDE,

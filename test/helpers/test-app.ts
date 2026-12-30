@@ -10,10 +10,6 @@ export type TestAppCustomizer = (
   builder: TestingModuleBuilder,
 ) => TestingModuleBuilder;
 
-/**
- * Boots the real AppModule against the test database. Refuses to run against
- * anything that is not clearly a test environment.
- */
 export async function createTestApp(
   customize?: TestAppCustomizer,
 ): Promise<INestApplication> {
@@ -41,11 +37,6 @@ export async function createTestApp(
   return app;
 }
 
-/**
- * Truncates all application tables between tests and recreates the default
- * branch with all-week opening hours (00:00-24:00 NPT) so booking tests do
- * not depend on the wall clock.
- */
 export async function resetDatabase(app: INestApplication): Promise<void> {
   const prisma = app.get(PrismaService);
   await prisma.$executeRawUnsafe(

@@ -33,10 +33,6 @@ export type NotificationJobData =
   | AuthEmailJobData
   | WaitlistOpeningJobData;
 
-/**
- * Stable job ids allow duplicate enqueues to be deduplicated.
- * BullMQ v6 forbids ":" in custom job ids, so "_" is used as separator.
- */
 export function bookingConfirmationJobId(bookingId: string): string {
   return `${BOOKING_CONFIRMATION_JOB}_${bookingId}`;
 }

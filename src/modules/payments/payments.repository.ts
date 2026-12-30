@@ -123,10 +123,6 @@ export class PaymentsRepository {
     });
   }
 
-  /**
-   * Creates a new INITIATED payment and supersedes any other INITIATED
-   * attempts for the same booking so only one gateway checkout is live.
-   */
   createInitiated(data: {
     bookingId: string;
     provider: PaymentProvider;
@@ -195,7 +191,6 @@ export class PaymentsRepository {
     });
   }
 
-  /** Marks an INITIATED payment FAILED/EXPIRED/CANCELLED; no-op otherwise. */
   async markNotCompleted(
     id: string,
     status: PaymentStatus,
@@ -207,19 +202,6 @@ export class PaymentsRepository {
     });
   }
 
-  /**
-   * Atomically confirms a booking (PENDING_PAYMENT -> CONFIRMED) and moves the
-   * gateway-verified payment INITIATED -> COMPLETED.
-   *
-   * The booking row is claimed first (conditional UPDATE ... WHERE
-   * status = PENDING_PAYMENT): concurrent completions for the same booking
-   * serialise on that row lock, so exactly one payment can transition the
-   * booking and every other attempt cleanly rolls back to a failure outcome.
-   * The partial unique index payment_one_completed_per_booking is the final
-   * database backstop. Cancelled / expired / already-started bookings are
-   * never confirmed, and only the winning INITIATED -> COMPLETED transition
-   * returns `completed` (the signal to enqueue the confirmation email once).
-   */
   async completeAndConfirm(
     input: CompletePaymentInput,
   ): Promise<CompletePaymentResult> {
@@ -261,7 +243,6 @@ export class PaymentsRepository {
             },
           });
           if (confirmed.count === 0) {
-            // Roll back and classify why (expired hold, cancelled, etc.).
             throw new BookingNotConfirmableError(bookingId);
           }
 
@@ -302,7 +283,6 @@ export class PaymentsRepository {
       if (error instanceof BookingNotConfirmableError) {
         return this.handleUnconfirmableBooking(input);
       }
-      // Backstop: another transaction hit the one-completed-payment index.
       if (isUniqueConstraintError(error)) {
         return this.handleUnconfirmableBooking(input);
       }
@@ -315,8 +295,6 @@ export class PaymentsRepository {
   ): Promise<CompletePaymentResult> {
     const { paymentId, bookingId, now } = input;
 
-    // If our payment already reached COMPLETED (e.g. a concurrent duplicate
-    // callback lost the race), this is an idempotent success.
     const paymentBefore = await this.findByIdWithBooking(paymentId);
     if (!paymentBefore) {
       throw new Error(`Payment ${paymentId} disappeared during completion`);
@@ -339,8 +317,6 @@ export class PaymentsRepository {
       );
       reason = 'not_payable';
     } else if (booking.status === BookingStatus.PENDING_PAYMENT) {
-      // Still PENDING_PAYMENT means the hold had expired by the time payment
-      // was verified. Expire both the booking and the payment.
       await this.prisma.booking.updateMany({
         where: {
           id: bookingId,
@@ -385,7 +361,6 @@ export class PaymentsRepository {
     return { kind: 'booking_not_confirmable', payment, reason };
   }
 
-  /** Staff refund queue: payments with an explicit refund decision. */
   async listRefunds(
     status: RefundStatusFilter,
     pagination: PaginationParams,
@@ -408,11 +383,6 @@ export class PaymentsRepository {
     return { data, total };
   }
 
-  /**
-   * Atomically marks an eligible PENDING refund as manually refunded at the
-   * payment gateway. Returns null when the row is missing or no longer
-   * pending (idempotent guard against duplicate staff actions).
-   */
   async completeRefund(
     id: string,
     actorId: string,

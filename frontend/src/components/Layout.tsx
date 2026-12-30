@@ -16,7 +16,6 @@ export function Layout() {
     if (user?.preferredLanguage && user.preferredLanguage !== language) {
       setLanguage(user.preferredLanguage);
     }
-    // Sync once when the signed-in user changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
@@ -30,7 +29,6 @@ export function Layout() {
         });
         updateUserLocal(updated);
       } catch {
-        // The local language still changes even if the profile save fails.
       }
     }
   };

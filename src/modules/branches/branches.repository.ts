@@ -38,7 +38,6 @@ export class BranchesRepository {
     });
   }
 
-  /** First active branch; used when a request does not name one. */
   findDefault(): Promise<Branch | null> {
     return this.prisma.branch.findFirst({
       where: { isActive: true },

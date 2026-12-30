@@ -158,7 +158,6 @@ export function HomePage() {
     [setSearchParams],
   );
 
-  // Run the initial search once, using either URL params or tomorrow evening.
   useEffect(() => {
     void runSearch(readInitialSearch(searchParams));
     // eslint-disable-next-line react-hooks/exhaustive-deps

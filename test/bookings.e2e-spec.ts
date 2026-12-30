@@ -294,7 +294,7 @@ describe('Bookings (e2e)', () => {
     const table = await makeTable('T1', 4);
 
     const dayStart = new Date(Date.now() + DAY);
-    dayStart.setUTCHours(6, 15, 0, 0); // 12:00 Nepal time, avoids midnight crossings
+    dayStart.setUTCHours(6, 15, 0, 0);
     const at = (hoursFromDayStart: number) =>
       new Date(dayStart.getTime() + hoursFromDayStart * HOUR);
     const create = (startHour: number, durationHours = 2) =>
@@ -308,7 +308,7 @@ describe('Bookings (e2e)', () => {
           partySize: 2,
         });
 
-    await create(0).expect(201); // 18:00-20:00 relative
+    await create(0).expect(201);
 
     const overlap = await create(1).expect(409);
     expect(overlap.body.code).toBe('BOOKING_CONFLICT');
@@ -328,9 +328,8 @@ describe('Bookings (e2e)', () => {
       .expect(409);
     expect(otherCustomerOverlap.body.code).toBe('BOOKING_CONFLICT');
 
-    // Touching edges are allowed: [start, end) half-open intervals.
-    await create(-2, 2).expect(201); // ends exactly when the first starts
-    await create(2, 2).expect(201); // starts exactly when the first ends
+    await create(-2, 2).expect(201);
+    await create(2, 2).expect(201);
 
     expect(await prisma.booking.count({ where: { tableId: table.id } })).toBe(3);
   });
@@ -367,7 +366,7 @@ describe('Bookings (e2e)', () => {
     const customer = await register();
     const table = await makeTable('T1', 4);
     const startsAt = new Date(Date.now() + DAY);
-    startsAt.setUTCHours(6, 15, 0, 0); // 12:00 Nepal time, avoids midnight crossings
+    startsAt.setUTCHours(6, 15, 0, 0);
     const endsAt = new Date(startsAt.getTime() + 2 * HOUR);
 
     const first = await api()
@@ -381,7 +380,6 @@ describe('Bookings (e2e)', () => {
       })
       .expect(201);
 
-    // Simulate the hold expiring.
     await prisma.booking.update({
       where: { id: first.body.id },
       data: { paymentDueAt: new Date(Date.now() - MINUTE) },
@@ -404,7 +402,6 @@ describe('Bookings (e2e)', () => {
     });
     expect(firstStored?.status).toBe(BookingStatus.EXPIRED);
 
-    // GET also sweeps: an expired hold is reported as EXPIRED.
     const third = await api()
       .post('/api/v1/bookings')
       .set('Authorization', customer.auth)
@@ -483,7 +480,6 @@ describe('Bookings (e2e)', () => {
     expect(own.body.meta.total).toBe(1);
     expect(own.body.data[0].id).toBe(bookingA1.body.id);
 
-    // Customer cannot widen scope with customerId query param.
     const spoofed = await api()
       .get(`/api/v1/bookings?customerId=${customerB.id}`)
       .set('Authorization', customerA.auth)
@@ -555,7 +551,6 @@ describe('Bookings (e2e)', () => {
       .expect(400);
     expect(badRange.body.code).toBe('INVALID_DATE_RANGE');
 
-    // Single booking access.
     await api()
       .get(`/api/v1/bookings/${bookingA1.body.id}`)
       .set('Authorization', customerA.auth)
@@ -630,7 +625,6 @@ describe('Bookings (e2e)', () => {
     expect(paymentAfter?.status).toBe(PaymentStatus.CANCELLED);
     expect(paymentAfter?.failureReason).toBe('Booking cancelled');
 
-    // Idempotent: cancelling again (with no body) returns the same booking.
     const again = await api()
       .post(`/api/v1/bookings/${created.body.id}/cancel`)
       .set('Authorization', customer.auth)
@@ -638,7 +632,6 @@ describe('Bookings (e2e)', () => {
     expect(again.body.status).toBe('CANCELLED');
     expect(again.body.cancellationReason).toBe('Change of plans');
 
-    // The slot is free again.
     await api()
       .post('/api/v1/bookings')
       .set('Authorization', other.auth)
@@ -650,7 +643,6 @@ describe('Bookings (e2e)', () => {
       })
       .expect(201);
 
-    // Completed / no-show / expired bookings cannot be cancelled.
     const table2 = await makeTable('T2', 4);
     for (const status of [
       BookingStatus.COMPLETED,
@@ -672,7 +664,6 @@ describe('Bookings (e2e)', () => {
       expect(res.body.code).toBe('BOOKING_NOT_CANCELLABLE');
     }
 
-    // Once started, customers cannot cancel online; staff still can.
     const table3 = await makeTable('T3', 4);
     const started = await createBookingRow({
       tableId: table3.id,
@@ -781,7 +772,6 @@ describe('Bookings (e2e)', () => {
     expect(completed.body.status).toBe('COMPLETED');
     expect(completed.body.completedAt).toBeTruthy();
 
-    // Idempotent repeat.
     await api()
       .patch(`/api/v1/bookings/${completedRow.id}/status`)
       .set('Authorization', staff.auth)

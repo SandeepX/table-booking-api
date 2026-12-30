@@ -255,10 +255,6 @@ export class PromotionsService {
     });
   }
 
-  /**
-   * Finds the active special event for a branch/NPT date and validates a
-   * promo code. Branch-specific events win over global events.
-   */
   async quoteForBooking(params: {
     branchId: string;
     startsAt: Date;

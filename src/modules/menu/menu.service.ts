@@ -44,14 +44,12 @@ export class MenuService {
     let branchId: string;
     let includeInactive = query.includeInactive;
     if (actor?.role === Role.STAFF) {
-      // Staff can only read their own branch menu and its inactive items.
       branchId = await this.branches.resolveAccessibleBranchId(
         actor,
         query.branchId,
       );
     } else {
       branchId = await this.branches.resolveBranchId(query.branchId);
-      // Inactive items are only for admins (and staff, handled above).
       if (actor?.role !== Role.ADMIN) includeInactive = false;
     }
     const items = await this.menu.list({
@@ -125,10 +123,6 @@ export class MenuService {
     await this.images.remove(existing.imageKey);
   }
 
-  /**
-   * Uploads an image for a menu item. When `replace` is false an existing
-   * image is a conflict; when true the old object is removed afterwards.
-   */
   async uploadImage(
     id: string,
     file: ImageUploadFile | undefined,
@@ -173,10 +167,6 @@ export class MenuService {
     await this.images.remove(existing.imageKey);
   }
 
-  /**
-   * Replaces the pre-ordered dishes for a booking. Customers may update their
-   * own unpaid/confirmed booking before it starts; staff may update any.
-   */
   async preOrder(
     bookingId: string,
     dto: PreOrderItemsDto,

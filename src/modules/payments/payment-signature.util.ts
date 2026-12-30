@@ -3,7 +3,6 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 export const ESEWA_INITIATE_SIGNED_FIELDS =
   'total_amount,transaction_uuid,product_code';
 
-/** HMAC-SHA256 base64 signature, as specified by eSewa ePay v2. */
 export function esewaHmac(message: string, secretKey: string): string {
   return createHmac('sha256', secretKey).update(message).digest('base64');
 }
@@ -39,10 +38,6 @@ export interface EsewaFormInput {
   failureUrl: string;
 }
 
-/**
- * Builds the ePay v2 form fields. The signature covers
- * total_amount, transaction_uuid and product_code in that exact order.
- */
 export function buildEsewaFormFields(
   input: EsewaFormInput,
 ): Record<string, string> {
@@ -73,11 +68,6 @@ const REQUIRED_RESPONSE_FIELDS = [
   'product_code',
 ] as const;
 
-/**
- * Verifies the `data` payload eSewa appends to success_url (base64 JSON with
- * a `signature` over the fields named in `signed_field_names`). The signed
- * field list must cover all security-relevant fields.
- */
 export function verifyEsewaCallbackSignature(
   payload: Record<string, unknown>,
   secretKey: string,

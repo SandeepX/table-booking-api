@@ -1,8 +1,3 @@
-// Prisma schema for the restaurant table booking API.
-// Note (Prisma 7): the datasource URL is configured in prisma.config.ts, not here.
-// Constraints that Prisma cannot express (overlap exclusion constraint, partial
-// unique index, CHECK constraints) are appended to the initial migration SQL.
-
 generator client {
   provider     = "prisma-client"
   output       = "../src/generated/prisma"
@@ -94,24 +89,16 @@ model User {
   name              String
   phone             String?
   role              Role      @default(CUSTOMER)
-  /**
-   * Home branch for STAFF accounts; null for customers/admins (all branches).
-   */
+
   branchId          String?   @db.Uuid
   branch            Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
   isActive          Boolean   @default(true)
   emailVerifiedAt   DateTime? @db.Timestamptz(3)
-  /**
-   * Customer email/UI language: "en" or "ne".
-   */
+
   preferredLanguage String    @default("en") @db.VarChar(5)
-  /**
-   * Object-storage key for the profile image (nullable).
-   */
+
   imageKey          String?   @db.VarChar(255)
-  /**
-   * Number of bookings this customer did not show up for.
-   */
+
   noShowCount       Int       @default(0)
   createdAt         DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
@@ -143,9 +130,6 @@ model AuthToken {
   @@index([expiresAt])
 }
 
-/**
- * Weekly operating hours per branch in restaurant local time (Asia/Kathmandu, UTC+05:45).
- */
 model OpeningHour {
   branchId    String   @db.Uuid
   branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
@@ -158,9 +142,6 @@ model OpeningHour {
   @@id([branchId, dayOfWeek])
 }
 
-/**
- * Date-specific closures or special hours; `date` is an NPT wall-date (YYYY-MM-DD).
- */
 model Holiday {
   branchId    String   @db.Uuid
   branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
@@ -224,13 +205,9 @@ model Booking {
   depositAmountPaisa  Int
   paymentDueAt        DateTime?     @db.Timestamptz(3)
   notes               String?       @db.VarChar(500)
-  /**
-   * Short code encoded in the confirmation QR for staff check-in.
-   */
+
   checkInCode         String?       @unique @db.VarChar(40)
-  /**
-   * Language used for customer emails: "en" or "ne".
-   */
+
   language            String        @default("en") @db.VarChar(5)
   promoCodeId         String?       @db.Uuid
   promoCode           PromoCode?    @relation(fields: [promoCodeId], references: [id], onDelete: SetNull)
@@ -262,9 +239,6 @@ model Booking {
   @@index([specialEventId])
 }
 
-/**
- * Extra tables joined to a booking so large groups can sit together.
- */
 model BookingTable {
   bookingId String  @db.Uuid
   booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
@@ -285,9 +259,7 @@ model MenuItem {
   pricePaisa  Int
   isAvailable Boolean  @default(true)
   isActive    Boolean  @default(true)
-  /**
-   * Object-storage key for the menu item image (nullable).
-   */
+
   imageKey    String?  @db.VarChar(255)
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
@@ -335,9 +307,6 @@ model SpecialEvent {
   @@index([startDate, endDate])
 }
 
-/**
- * Festival set-menu dishes attached to a special event.
- */
 model SpecialEventMenuItem {
   eventId    String       @db.Uuid
   event      SpecialEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
@@ -348,9 +317,6 @@ model SpecialEventMenuItem {
   @@index([menuItemId])
 }
 
-/**
- * Dishes pre-ordered for a booking.
- */
 model BookingItem {
   id             String   @id @default(uuid()) @db.Uuid
   bookingId      String   @db.Uuid
@@ -423,9 +389,7 @@ model Payment {
   refundedAt            DateTime?       @db.Timestamptz(3)
   refundedById          String?         @db.Uuid
   refundedBy            User?           @relation("RefundedPayments", fields: [refundedById], references: [id], onDelete: SetNull)
-  /**
-   * Set automatically when a booking is a no-show and the deposit is kept.
-   */
+
   forfeitedAt           DateTime?       @db.Timestamptz(3)
   createdAt             DateTime        @default(now()) @db.Timestamptz(3)
   updatedAt             DateTime        @updatedAt @db.Timestamptz(3)
@@ -436,9 +400,6 @@ model Payment {
   @@index([refundStatus])
 }
 
-/**
- * Who did what (cancel, reschedule, refund, no-show) and when.
- */
 model AuditLog {
   id         String   @id @default(uuid()) @db.Uuid
   actorId    String?  @db.Uuid

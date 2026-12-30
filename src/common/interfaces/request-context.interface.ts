@@ -6,7 +6,6 @@ export interface AuthenticatedUser {
   id: string;
   email: string;
   role: AppRole;
-  /** Home branch for STAFF accounts; null for admins/customers. */
   branchId: string | null;
 }
 

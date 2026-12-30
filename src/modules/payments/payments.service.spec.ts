@@ -349,7 +349,6 @@ describe('PaymentsService', () => {
         ),
       ).rejects.toBeInstanceOf(NotFoundException);
 
-      // Staff may initiate on behalf of a customer.
       payments.findBookingForPayment.mockResolvedValue(
         makeBooking({ customerId: OTHER_CUSTOMER_ID }),
       );
@@ -593,8 +592,6 @@ describe('PaymentsService', () => {
         payment: makePayment({ status: PaymentStatus.COMPLETED }),
       });
       const payload = makeEsewaCallbackData();
-      // Ensure the base64 payload contains a '+' if possible; either way the
-      // spaces are normalised back to '+' before decoding.
       const data = encodeData(payload).replace(/\+/g, ' ');
       const redirect = await service.handleEsewaCallback({ data });
       expect(redirect).toContain('/payment/success');
@@ -808,7 +805,6 @@ describe('PaymentsService', () => {
         BOOKING_ID,
       );
 
-      // Client-supplied "Completed" is ignored if lookup says otherwise.
       payments.findByProviderRef.mockResolvedValue(initiatedKhalti());
       gateway.khaltiLookup.mockResolvedValue({
         pidx: 'pidx-1',
@@ -827,7 +823,6 @@ describe('PaymentsService', () => {
       );
       expect(payments.completeAndConfirm).not.toHaveBeenCalled();
 
-      // Amount mismatch is never accepted.
       payments.findByProviderRef.mockResolvedValue(initiatedKhalti());
       gateway.khaltiLookup.mockResolvedValue({
         pidx: 'pidx-1',

@@ -27,8 +27,6 @@ export class StorageService {
         accessKeyId: config.get<string>('S3_ACCESS_KEY', ''),
         secretAccessKey: config.get<string>('S3_SECRET_KEY', ''),
       },
-      // MinIO and other S3-compatible stores do not all support the newer
-      // default CRC checksum headers, so only send them when required.
       requestChecksumCalculation: 'WHEN_REQUIRED',
       responseChecksumValidation: 'WHEN_REQUIRED',
     });

@@ -4,10 +4,6 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { requestIdMiddleware } from './common/middleware/request-id.middleware';
 
-/**
- * Single place that configures the Nest application, shared by main.ts and
- * the e2e tests so both exercise the exact same HTTP pipeline.
- */
 export function configureApp(app: INestApplication): void {
   const config = app.get(ConfigService);
   const prefix = config.get<string>('API_PREFIX', 'api/v1');

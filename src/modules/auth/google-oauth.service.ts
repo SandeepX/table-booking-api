@@ -18,10 +18,6 @@ export class GoogleOAuthService {
     this.client = new OAuth2Client(this.clientId);
   }
 
-  /**
-   * Verifies a Google Identity Services ID token locally: signature, issuer,
-   * expiry and audience (our GOOGLE_CLIENT_ID). No network call is required.
-   */
   async verifyIdToken(idToken: string): Promise<GoogleProfile> {
     let payload;
     try {

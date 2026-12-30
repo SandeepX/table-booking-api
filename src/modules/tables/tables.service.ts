@@ -95,8 +95,6 @@ export class TablesService {
     actor: AuthenticatedUser,
   ): Promise<PaginatedResult<Table>> {
     const { page, limit, skip, take } = getPaginationParams(query);
-    // Only admins may see out-of-service tables or filter by isActive;
-    // everyone else is always restricted to active tables.
     const isActive = actor.role === Role.ADMIN ? query.isActive : true;
     let branchId = query.branchId;
     if (actor.role === Role.STAFF) {
@@ -210,7 +208,7 @@ export class TablesService {
         errorCode: 'TABLE_NOT_FOUND',
       });
     }
-    if (!target.isActive) return; // idempotent
+    if (!target.isActive) return;
 
     await this.assertNoUpcomingBlockingBookings(id);
     try {
@@ -304,11 +302,6 @@ export class TablesService {
     };
   }
 
-  /**
-   * Picks the smallest single free table that fits, or joins up to three
-   * free tables so a large group can sit together. Returns null when no
-   * single table or combination can hold the party.
-   */
   async findAssignment(params: FindAssignmentParams): Promise<Table[] | null> {
     const now = params.now ?? new Date();
     const branchId = await this.branches.resolveBranchId(params.branchId);
@@ -322,7 +315,6 @@ export class TablesService {
     return this.pickTables(free, params.partySize);
   }
 
-  /** Same algorithm with an already resolved branch id (used by bookings). */
   async findAssignmentInBranch(
     params: FindAssignmentParams & { branchId: string },
   ): Promise<Table[] | null> {
@@ -347,8 +339,6 @@ export class TablesService {
       );
     if (singles.length > 0) return [singles[0]];
 
-    // No single table fits: join the fewest tables whose total capacity fits.
-    // Prefer combinations in the same area, then the smallest total capacity.
     let best: Table[] | null = null;
     let bestScore: [number, number, number] | null = null;
     const maxPick = Math.min(MAX_JOINED_TABLES, free.length);

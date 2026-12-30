@@ -61,7 +61,6 @@ export function saveAuthResponse(response: AuthResponse): StoredSession {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSession));
   } catch {
-    // Storage may be blocked (private mode); the in-memory session still works.
   }
   emit();
   return currentSession;
@@ -73,7 +72,6 @@ export function updateSessionUser(user: User): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSession));
   } catch {
-    // ignore
   }
   emit();
 }
@@ -83,7 +81,6 @@ export function clearSession(): void {
   try {
     localStorage.removeItem(STORAGE_KEY);
   } catch {
-    // ignore
   }
   emit();
 }
@@ -173,7 +170,6 @@ async function tryRefreshSession(): Promise<StoredSession | null> {
       const data = (await response.json()) as AuthResponse;
       return saveAuthResponse(data);
     } catch {
-      // Network error: keep the session so the user can retry once online.
       return null;
     } finally {
       refreshInFlight = null;
@@ -263,11 +259,6 @@ export const api = {
   },
 };
 
-/**
- * Submits a gateway redirect.
- * - POST (eSewa): builds a hidden HTML form with signed fields and submits it.
- * - GET (Khalti): navigates to the hosted checkout URL.
- */
 export function submitPaymentRedirect(action: {
   method: 'GET' | 'POST';
   url: string;

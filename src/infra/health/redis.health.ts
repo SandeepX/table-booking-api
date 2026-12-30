@@ -5,7 +5,6 @@ import {
 } from '@nestjs/terminus';
 import { RedisService } from '../redis/redis.service';
 
-/** Terminus v12 health indicator for Redis (PING). */
 @Injectable()
 export class RedisHealthIndicator {
   constructor(

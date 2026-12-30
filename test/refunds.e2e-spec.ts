@@ -133,7 +133,6 @@ describe('Refunds & cancellation policy (e2e)', () => {
       }),
     ]);
 
-    // Customer cannot access the staff refund queue.
     await api()
       .get('/api/v1/refunds')
       .set('Authorization', customer.auth)
@@ -171,7 +170,6 @@ describe('Refunds & cancellation policy (e2e)', () => {
     });
     expect(completed.body.refundedAt).toBeTruthy();
 
-    // Repeat completion is rejected; the refund no longer appears in PENDING.
     const repeat = await api()
       .post(`/api/v1/refunds/${payment.id}/complete`)
       .set('Authorization', staff.auth)

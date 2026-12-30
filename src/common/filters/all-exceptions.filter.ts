@@ -26,7 +26,6 @@ export interface MappedError {
   message: string;
 }
 
-/** Collects codes/messages/constraints from nested Prisma / driver-adapter errors. */
 function collectErrorText(error: unknown): string {
   const parts: string[] = [];
   const seen = new Set<unknown>();
@@ -58,7 +57,6 @@ function collectErrorText(error: unknown): string {
   return parts.join(' | ');
 }
 
-/** Maps multer upload errors (for example the 2 MB file size limit). */
 export function mapUploadError(error: unknown): MappedError | null {
   const record = error as { name?: string; code?: string } | null;
   if (!record || record.name !== 'MulterError') return null;
@@ -76,16 +74,10 @@ export function mapUploadError(error: unknown): MappedError | null {
   };
 }
 
-/**
- * Maps Prisma / PostgreSQL errors to HTTP responses.
- * Works for both PrismaClientKnownRequestError (P-codes) and raw pg errors
- * surfaced through the driver adapter (SQLSTATE codes).
- */
 export function mapDatabaseError(error: unknown): MappedError | null {
   const text = collectErrorText(error);
   if (!text) return null;
 
-  // Exclusion constraint: overlapping booking on the same table.
   if (text.includes('booking_no_overlap') || text.includes('23P01')) {
     return {
       status: HttpStatus.CONFLICT,
@@ -94,7 +86,6 @@ export function mapDatabaseError(error: unknown): MappedError | null {
     };
   }
 
-  // Partial unique index: second COMPLETED payment for the same booking.
   if (text.includes('payment_one_completed_per_booking')) {
     return {
       status: HttpStatus.CONFLICT,
@@ -170,10 +161,6 @@ function statusToErrorName(status: number): string {
   return STATUS_ERROR_NAMES[status] ?? (status >= 500 ? 'Internal Server Error' : 'Error');
 }
 
-/**
- * Catches every exception and returns one consistent JSON envelope.
- * Never leaks stack traces or database internals to clients.
- */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);

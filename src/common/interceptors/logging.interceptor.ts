@@ -9,10 +9,6 @@ import type { Response } from 'express';
 import { Observable, tap } from 'rxjs';
 import type { AppRequest } from '../interfaces/request-context.interface';
 
-/**
- * Logs one structured line per HTTP request: method, path, status, duration,
- * user id (when authenticated) and request id.
- */
 @Injectable()
 export class LoggingInterceptor implements NestInterceptor {
   private readonly logger = new Logger('HTTP');

@@ -19,7 +19,6 @@ export class AuthTokensRepository {
     return this.prisma.authToken.create({ data });
   }
 
-  /** Finds a still-usable token of the given type by its hash. */
   findValid(
     tokenHash: string,
     type: AuthTokenType,
@@ -36,7 +35,6 @@ export class AuthTokensRepository {
     });
   }
 
-  /** Atomically consumes a token; returns false if it was already used. */
   async consume(id: string, now: Date): Promise<boolean> {
     const result = await this.prisma.authToken.updateMany({
       where: { id, usedAt: null, expiresAt: { gt: now } },
@@ -45,7 +43,6 @@ export class AuthTokensRepository {
     return result.count > 0;
   }
 
-  /** Marks every active token of a type for the user as used (superseded). */
   async invalidateActive(
     userId: string,
     type: AuthTokenType,

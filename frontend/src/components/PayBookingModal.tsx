@@ -67,7 +67,6 @@ export function PayBookingModal({
         `/bookings/${booking.id}/payments`,
         { provider },
       );
-      // Browser navigates away to the gateway checkout.
       submitPaymentRedirect(response.nextAction);
     } catch (err) {
       setError(errorMessage(err));

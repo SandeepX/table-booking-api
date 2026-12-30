@@ -269,7 +269,6 @@ export function BookingsPage() {
   const [statusBusy, setStatusBusy] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
 
-  // Clear the one-time navigation notice from history.
   useEffect(() => {
     if ((location.state as { notice?: string } | null)?.notice) {
       navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
@@ -313,7 +312,6 @@ export function BookingsPage() {
         if (!cancelled) setTables(response.data);
       })
       .catch(() => {
-        // The table filter is a convenience; ignore load failures here.
       });
     return () => {
       cancelled = true;

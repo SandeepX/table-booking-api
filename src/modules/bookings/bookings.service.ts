@@ -98,15 +98,6 @@ export class BookingsService {
     this.refundCutoffHours = config.get<number>('REFUND_CUTOFF_HOURS', 24);
   }
 
-  /**
-   * Creates a PENDING_PAYMENT booking for the authenticated user:
-   * - deposit and paymentDueAt are computed server-side (never trusted from client)
-   * - the table must exist, be active and fit the party
-   * - the slot must be within opening hours and not on a closed holiday
-   * - overlapping PENDING_PAYMENT/CONFIRMED bookings are rejected by the DB
-   *   exclusion constraint (booking_no_overlap) -> 409 BOOKING_CONFLICT
-   * - expired holds on the table are swept first in the same transaction
-   */
   async create(
     dto: CreateBookingDto,
     actor: AuthenticatedUser,
@@ -182,10 +173,6 @@ export class BookingsService {
     return booking;
   }
 
-  /**
-   * Creates a CONFIRMED walk-in or phone booking for a guest without an
-   * account and without an online deposit (staff/admin only).
-   */
   async createManual(
     dto: CreateManualBookingDto,
     actor: AuthenticatedUser,
@@ -194,7 +181,6 @@ export class BookingsService {
     const endsAt = new Date(dto.endsAt);
     const now = new Date();
     this.assertBookingWindow(startsAt, endsAt, now);
-    // Staff may not create bookings for another branch, even via tableId.
     this.branches.assertStaffBranch(actor, dto.branchId);
     const { tableId, extraTableIds, branchId } = await this.resolveTables({
       tableId: dto.tableId,
@@ -272,7 +258,6 @@ export class BookingsService {
     return booking;
   }
 
-  /** Changes time, table, party size and/or notes without cancelling. */
   async reschedule(
     id: string,
     dto: RescheduleBookingDto,
@@ -334,10 +319,8 @@ export class BookingsService {
       });
       void table;
     } else if (partySize <= currentCapacity) {
-      // Existing tables can still hold the party.
       await this.assertTableFits(tableId, partySize);
     } else {
-      // Party grew beyond the current tables: auto-assign again.
       const assignment = await this.tablesService.findAssignmentInBranch({
         branchId: primaryTable.branchId,
         startsAt,
@@ -372,8 +355,6 @@ export class BookingsService {
       primaryTable.branchId,
     );
 
-    // Unpaid holds recompute their deposit; confirmed paid bookings keep their
-    // original recorded deposit so payment/refund amounts stay consistent.
     const depositChanged =
       booking.status === BookingStatus.PENDING_PAYMENT &&
       partySize !== booking.partySize;
@@ -451,10 +432,6 @@ export class BookingsService {
     return updated;
   }
 
-  /**
-   * Staff day timeline: operating window for the NPT date plus each active
-   * table with its bookings for that day (including check-in/seated state).
-   */
   async dayView(
     date: string,
     branchId: string | undefined,
@@ -516,10 +493,8 @@ export class BookingsService {
     }
 
     const { page, limit, skip, take } = getPaginationParams(query);
-    // Customers only ever see their own bookings, regardless of customerId.
     const customerId =
       actor.role === Role.CUSTOMER ? actor.id : query.customerId;
-    // Staff only ever see their own branch, regardless of branchId filter.
     let branchId = query.branchId;
     if (actor.role === Role.STAFF) {
       this.branches.assertStaffBranch(actor, query.branchId);
@@ -571,7 +546,6 @@ export class BookingsService {
     }
     this.assertBookingAccess(booking, actor);
 
-    // Cancelling an already cancelled booking is idempotent.
     if (booking.status === BookingStatus.CANCELLED) return booking;
 
     if (
@@ -584,8 +558,6 @@ export class BookingsService {
       );
     }
 
-    // Customers cannot cancel online once the reservation has started;
-    // staff/admin still can (e.g. to correct a mistaken no-show/check-in).
     if (
       actor.role === Role.CUSTOMER &&
       booking.startsAt.getTime() <= now.getTime()
@@ -670,7 +642,6 @@ export class BookingsService {
     return cancelled;
   }
 
-  /** Staff/admin terminal transitions for a started CONFIRMED booking. */
   async updateStatus(
     id: string,
     dto: UpdateBookingStatusDto,
@@ -686,7 +657,7 @@ export class BookingsService {
       });
     }
     this.assertBookingAccess(booking, actor);
-    if (booking.status === dto.status) return booking; // idempotent
+    if (booking.status === dto.status) return booking;
     if (booking.status !== BookingStatus.CONFIRMED) {
       throw new ConflictException(
         `Cannot transition booking from ${booking.status} to ${dto.status}`,
@@ -717,7 +688,6 @@ export class BookingsService {
       );
     }
     if (!updated) {
-      // Lost a race with a cancellation or a different status transition.
       const latest = await this.bookings.findByIdWithRelations(id);
       if (latest?.status === dto.status) return latest;
       throw new ConflictException(
@@ -738,7 +708,6 @@ export class BookingsService {
     return updated;
   }
 
-  /** Staff/admin arrival tracking: checked in, then seated. */
   async markArrival(
     id: string,
     dto: MarkArrivalDto,
@@ -774,7 +743,6 @@ export class BookingsService {
     return updated;
   }
 
-  /** Staff/admin QR check-in: looks up the code from the confirmation email and checks the guest in. */
   async checkInByCode(
     dto: CheckInByCodeDto,
     actor: AuthenticatedUser,
@@ -819,10 +787,6 @@ export class BookingsService {
     return updated;
   }
 
-  /**
-   * Customers see only their own bookings. Staff see only bookings at their
-   * home branch; a booking at another branch is reported as not found.
-   */
   private assertBookingAccess(
     booking: BookingWithRelations,
     actor: AuthenticatedUser,
@@ -871,10 +835,6 @@ export class BookingsService {
     return table;
   }
 
-  /**
-   * Resolves the table(s) for a booking. Keeps an explicit table as-is;
-   * otherwise auto-assigns one table, or joined tables for a large party.
-   */
   private async resolveTables(params: {
     tableId?: string;
     branchId?: string;
@@ -957,7 +917,6 @@ export class BookingsService {
     }
   }
 
-  /** Notification failures must never roll back a committed booking change. */
   private async safeEnqueue(action: () => Promise<void>): Promise<void> {
     try {
       await action();

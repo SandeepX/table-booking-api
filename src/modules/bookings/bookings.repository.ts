@@ -28,7 +28,6 @@ export interface CreateBookingData {
   guestPhone: string | null;
   guestEmail: string | null;
   tableId: string;
-  /** Extra tables joined to hold a large party (may be empty). */
   extraTableIds: string[];
   startsAt: Date;
   endsAt: Date;
@@ -75,11 +74,6 @@ export interface ListBookingsParams {
 export class BookingsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /**
-   * Lazily marks unpaid holds past their paymentDueAt as EXPIRED. The partial
-   * exclusion constraint only covers PENDING_PAYMENT/CONFIRMED, so this frees
-   * the table for new bookings.
-   */
   async sweepExpiredHolds(now: Date): Promise<number> {
     return this.prisma.$transaction(async (tx) => {
       const result = await tx.booking.updateMany({
@@ -89,7 +83,6 @@ export class BookingsRepository {
         },
         data: { status: BookingStatus.EXPIRED },
       });
-      // Pending gateway attempts for expired holds can never confirm the booking.
       await tx.payment.updateMany({
         where: {
           status: PaymentStatus.INITIATED,
@@ -104,12 +97,6 @@ export class BookingsRepository {
     });
   }
 
-  /**
-   * Creates a booking (PENDING_PAYMENT online hold or CONFIRMED staff booking).
-   * Locks the Table row so an admin cannot change capacity/active state in the
-   * middle of the create. Concurrent overlapping inserts are resolved by the
-   * PostgreSQL booking_no_overlap exclusion constraint.
-   */
   createBooking(data: CreateBookingData): Promise<BookingWithRelations> {
     return this.prisma.$transaction(async (tx) => {
       const extraTableIds = Array.from(
@@ -195,8 +182,6 @@ export class BookingsRepository {
         });
       }
 
-      // The DB exclusion constraint only guards the primary table. Locked
-      // tables + this check guard extra tables and tables joined elsewhere.
       const overlap = {
         startsAt: { lt: data.endsAt },
         endsAt: { gt: data.startsAt },
@@ -274,11 +259,6 @@ export class BookingsRepository {
     });
   }
 
-  /**
-   * Atomically applies a reschedule: locks both old and new tables, sweeps
-   * expired holds, verifies the new table's capacity/active state, updates the
-   * booking and invalidates initiated payments when the deposit changed.
-   */
   async reschedule(
     data: RescheduleBookingData,
   ): Promise<BookingWithRelations | null> {
@@ -304,7 +284,6 @@ export class BookingsRepository {
         await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${tableId} FOR UPDATE`;
       }
 
-      // New table checks (always enforce active + capacity)
       const tables = await tx.table.findMany({
         where: { id: { in: newTableIds } },
       });
@@ -340,7 +319,6 @@ export class BookingsRepository {
         );
       }
 
-      // Joined/extra tables and tables joined by other bookings must not overlap.
       const overlap = {
         id: { not: data.id },
         startsAt: { lt: data.endsAt },
@@ -374,7 +352,6 @@ export class BookingsRepository {
         );
       }
 
-      // Expired holds on the affected tables must not block the new slot.
       await tx.booking.updateMany({
         where: {
           tableId: { in: tableIds },
@@ -499,7 +476,6 @@ export class BookingsRepository {
     return { bookings, total };
   }
 
-  /** All bookings overlapping an NPT calendar day, for the staff day timeline. */
   listForDay(date: string, branchId?: string): Promise<BookingWithRelations[]> {
     const dayStart = new Date(`${date}T00:00:00.000+05:45`);
     const dayEnd = new Date(dayStart.getTime() + 86_400_000);
@@ -522,13 +498,6 @@ export class BookingsRepository {
     });
   }
 
-  /**
-   * Atomically cancels a PENDING_PAYMENT/CONFIRMED booking, cancels any
-   * INITIATED payments, and records refund eligibility on COMPLETED payments:
-   * full refund when cancelled at least refundCutoffHours before startsAt,
-   * otherwise NOT_ELIGIBLE. Returns null if the booking was not in a
-   * cancellable state (another request changed it first).
-   */
   cancelBooking(
     id: string,
     actorId: string,
@@ -600,11 +569,6 @@ export class BookingsRepository {
     });
   }
 
-  /**
-   * Atomically transitions a started CONFIRMED booking to COMPLETED/NO_SHOW.
-   * Rechecks status and startsAt in the conditional UPDATE so a concurrent
-   * cancellation or premature terminal transition cannot win the race.
-   */
   async updateStatus(
     id: string,
     status: BookingStatus,
@@ -626,7 +590,6 @@ export class BookingsRepository {
     return this.findByIdWithRelations(id);
   }
 
-  /** Records guest arrival (check-in or seated) on a CONFIRMED booking. */
   async markArrival(
     id: string,
     state: 'CHECK_IN' | 'SEAT',

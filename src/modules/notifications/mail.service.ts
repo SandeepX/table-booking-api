@@ -65,7 +65,6 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-/** Returns the guest's name and email for either an account or walk-in/phone booking. */
 export function bookingRecipient(booking: BookingWithRelations): {
   name: string;
   email: string;
@@ -76,10 +75,6 @@ export function bookingRecipient(booking: BookingWithRelations): {
   return { name, email };
 }
 
-/**
- * Sends transactional email through SMTP (Mailpit in development) or renders
- * it as JSON to the logs when MAIL_TRANSPORT=json (tests / local debugging).
- */
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
@@ -87,7 +82,6 @@ export class MailService {
   private readonly from: string;
   private readonly frontendUrl: string;
   private readonly transportName: 'smtp' | 'json';
-  /** Captured in test environments so e2e tests can assert on delivered mail. */
   readonly sentMessages: SentMail[] = [];
 
   constructor(config: ConfigService) {

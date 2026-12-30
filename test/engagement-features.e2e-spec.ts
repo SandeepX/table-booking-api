@@ -183,14 +183,12 @@ describe('Audit, promos/events, QR check-in, SMS, language and no-shows (e2e)', 
     expect(publicEvents.body).toHaveLength(1);
     expect(publicEvents.body[0].name).toBe('Dashain Festival Menu');
 
-    // Non-admins cannot manage promos or events.
     await api()
       .post('/api/v1/promo-codes')
       .set('Authorization', customer.auth)
       .send({ code: 'HACK', discountPercent: 50 })
       .expect(403);
 
-    // 2 seats x NPR 1000 = NPR 2000, minus 10% = NPR 1800.
     const booking = await api()
       .post('/api/v1/bookings')
       .set('Authorization', customer.auth)
@@ -215,7 +213,6 @@ describe('Audit, promos/events, QR check-in, SMS, language and no-shows (e2e)', 
     });
     expect(promoAfter?.usedCount).toBe(1);
 
-    // The single-use promo cannot be used again.
     const secondSlot = futureSlot(4);
     const exhausted = await api()
       .post('/api/v1/bookings')
@@ -284,7 +281,6 @@ describe('Audit, promos/events, QR check-in, SMS, language and no-shows (e2e)', 
     expect(sms.message).toContain('Mr. Incognito');
     expect(sms.message).toContain(code);
 
-    // Staff from another branch cannot check in this booking.
     await api()
       .post('/api/v1/bookings/check-in')
       .set('Authorization', staffB.auth)
@@ -299,7 +295,6 @@ describe('Audit, promos/events, QR check-in, SMS, language and no-shows (e2e)', 
     expect(checkedIn.body.id).toBe(created.body.id);
     expect(checkedIn.body.checkedInAt).toBeTruthy();
 
-    // Idempotent repeat scan returns the same check-in time.
     const again = await api()
       .post('/api/v1/bookings/check-in')
       .set('Authorization', staff.auth)
@@ -349,7 +344,6 @@ describe('Audit, promos/events, QR check-in, SMS, language and no-shows (e2e)', 
       },
     });
 
-    // Reschedule and cancel by staff.
     const newSlot = futureSlot(6);
     await api()
       .patch(`/api/v1/bookings/${booking.id}/reschedule`)
@@ -376,7 +370,6 @@ describe('Audit, promos/events, QR check-in, SMS, language and no-shows (e2e)', 
       .send({ reference: 'REF-123', note: 'Processed at counter' })
       .expect(200);
 
-    // Another branch's cancellation must not appear in staff A's audit log.
     const otherBooking = await prisma.booking.create({
       data: {
         customerId: customer.id,

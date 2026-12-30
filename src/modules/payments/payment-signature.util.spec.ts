@@ -75,7 +75,6 @@ describe('payment-signature.util', () => {
 
     expect(verifyEsewaCallbackSignature(payload, SECRET)).toBe(true);
 
-    // Tampering with an unsigned or signed field invalidates the signature.
     expect(
       verifyEsewaCallbackSignature({ ...payload, total_amount: '1.0' }, SECRET),
     ).toBe(false);

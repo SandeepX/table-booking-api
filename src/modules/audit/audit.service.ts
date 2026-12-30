@@ -54,10 +54,6 @@ export class AuditService {
     private readonly branches: BranchesService,
   ) {}
 
-  /**
-   * Writes an audit row. Audit failures are logged and never fail the
-   * booking/payment action that already committed.
-   */
   async record(input: RecordAuditInput): Promise<void> {
     try {
       await this.prisma.auditLog.create({

@@ -87,9 +87,6 @@ export const envSchema = z.object({
   SENT_API_KEY: optionalString,
   SENT_PROJECT_ID: optionalString,
 
-  // S3-compatible image storage (MinIO in development). S3_ENDPOINT is used
-  // by the API inside the Docker network; S3_PUBLIC_URL is the browser-facing
-  // base URL for public image links.
   S3_ENDPOINT: z.url().default('http://localhost:9000'),
   S3_PUBLIC_URL: z.url().default('http://localhost:9000'),
   S3_REGION: z.string().min(1).default('us-east-1'),

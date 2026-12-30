@@ -19,10 +19,6 @@ export class ImageStorageService {
 
   constructor(private readonly storage: StorageService) {}
 
-  /**
-   * Verifies that the upload is a JPEG, PNG or WebP image up to 2 MB, judged
-   * by its bytes rather than its filename or declared content type.
-   */
   validate(file: ImageUploadFile | undefined) {
     if (!file || !file.buffer || file.buffer.length === 0) {
       throw new BadRequestException('An image file is required', {
@@ -44,7 +40,6 @@ export class ImageStorageService {
     return detected;
   }
 
-  /** Stores a validated image under a server-generated object key. */
   async store(prefix: string, file: ImageUploadFile | undefined): Promise<string> {
     const detected = this.validate(file);
     const key = `${prefix}/${randomUUID()}.${detected.extension}`;
@@ -52,7 +47,6 @@ export class ImageStorageService {
     return key;
   }
 
-  /** Removes an object; missing or failed deletes are logged, not thrown. */
   async remove(key: string | null | undefined): Promise<void> {
     if (!key) return;
     try {

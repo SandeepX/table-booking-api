@@ -162,7 +162,6 @@ describe('Menu and profile images (e2e)', () => {
     const stored = await prisma.menuItem.findUniqueOrThrow({ where: { id: item.id } });
     expect(stored.imageKey).toBe(uploaded.body.imageKey);
 
-    // Public read works, but anonymous listing and writes do not.
     const publicGet = await fetch(objectUrl(uploaded.body.imageKey));
     expect(publicGet.status).toBe(200);
     expect(publicGet.headers.get('content-type')).toContain('image/jpeg');
@@ -238,7 +237,6 @@ describe('Menu and profile images (e2e)', () => {
     const storedBefore = await prisma.menuItem.findUniqueOrThrow({ where: { id: item.id } });
     expect(storedBefore.imageKey).toBeNull();
 
-    // PNG bytes named .jpg are accepted and stored with a .png extension.
     const png = await uploadImage(
       'post',
       path,
@@ -269,7 +267,6 @@ describe('Menu and profile images (e2e)', () => {
     const first = await uploadImage('post', path, admin.auth, jpegBytes()).expect(201);
     const firstKey = first.body.imageKey as string;
 
-    // A second upload without replace is a conflict and keeps the old image.
     const conflict = await uploadImage('post', path, admin.auth, pngBytes()).expect(409);
     expect(conflict.body.code).toBe('IMAGE_ALREADY_EXISTS');
     expect((await fetch(objectUrl(firstKey))).status).toBe(200);
@@ -306,7 +303,6 @@ describe('Menu and profile images (e2e)', () => {
       .expect(404);
     expect(missingImage.body.code).toBe('IMAGE_NOT_FOUND');
 
-    // Deleting the menu item removes its image object too.
     const third = await uploadImage('post', path, admin.auth, webpBytes()).expect(201);
     const thirdKey = third.body.imageKey as string;
     await api()

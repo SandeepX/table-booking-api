@@ -14,7 +14,6 @@ export interface RealtimeEvent {
   occurredAt: string;
 }
 
-/** In-process event bus for staff day-view live updates (SSE). */
 @Injectable()
 export class RealtimeService {
   private readonly subject = new Subject<RealtimeEvent>();

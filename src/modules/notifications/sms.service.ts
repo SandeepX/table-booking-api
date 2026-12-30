@@ -20,10 +20,6 @@ function formatNpt(date: Date): string {
   }).format(date);
 }
 
-/**
- * Sends transactional SMS through Sent (api.sent.dm), or logs it when
- * SMS_TRANSPORT=log (development/tests). In tests, sent messages are captured.
- */
 @Injectable()
 export class SmsService {
   private readonly logger = new Logger(SmsService.name);

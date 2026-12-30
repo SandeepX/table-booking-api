@@ -31,10 +31,6 @@ export class BranchesService {
     return branch;
   }
 
-  /**
-   * Resolves the branch id for a request. Uses the given branch (must be
-   * active), or the default branch when omitted.
-   */
   async resolveBranchId(branchId?: string): Promise<string> {
     if (branchId) {
       const branch = await this.branches.findById(branchId);
@@ -54,10 +50,6 @@ export class BranchesService {
     return fallback.id;
   }
 
-  /**
-   * Branch isolation for STAFF accounts. Admins and customers are not
-   * restricted here; staff must have a home branch and may only name it.
-   */
   assertStaffBranch(
     actor: Pick<AuthenticatedUser, 'role' | 'branchId'>,
     requestedBranchId?: string | null,
@@ -77,10 +69,6 @@ export class BranchesService {
     }
   }
 
-  /**
-   * Resolves the branch for the request, forcing staff to their home branch.
-   * Rejects a staff request that names a different branch.
-   */
   async resolveAccessibleBranchId(
     actor: Pick<AuthenticatedUser, 'role' | 'branchId'>,
     requestedBranchId?: string,

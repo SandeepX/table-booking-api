@@ -55,7 +55,6 @@ function parseExpiresAt(body: Record<string, unknown>): Date | null {
     if (!Number.isNaN(parsed.getTime())) return parsed;
   }
   if (typeof rawExpiresAt === 'number' && Number.isFinite(rawExpiresAt)) {
-    // Older Khalti responses returned epoch seconds; tolerate both shapes.
     const millis = rawExpiresAt > 10_000_000_000 ? rawExpiresAt : rawExpiresAt * 1000;
     const parsed = new Date(millis);
     if (!Number.isNaN(parsed.getTime())) return parsed;
@@ -67,11 +66,6 @@ function parseExpiresAt(body: Record<string, unknown>): Date | null {
   return null;
 }
 
-/**
- * Thin HTTP client for eSewa ePay v2 and Khalti KPG-2 sandbox APIs.
- * All gateway calls happen server-side; clients only ever receive the
- * gateway's hosted payment URL / signed form fields.
- */
 @Injectable()
 export class PaymentGatewayClient {
   constructor(private readonly config: ConfigService) {}
@@ -114,11 +108,6 @@ export class PaymentGatewayClient {
     };
   }
 
-  /**
-   * Server-side eSewa transaction status enquiry. Per eSewa docs the status
-   * endpoint has no signature; passing the exact total_amount also doubles as
-   * an amount check (a wrong amount returns NOT_FOUND).
-   */
   async esewaCheckStatus(params: {
     transactionUuid: string;
     amountPaisa: number;
@@ -270,8 +259,6 @@ export class PaymentGatewayClient {
       pidx,
     });
 
-    // Khalti's lookup endpoint returns a JSON status for known transactions
-    // even for expired/canceled ones; those must be treated as non-success.
     if (typeof body.status !== 'string') {
       const detail =
         typeof body.detail === 'string' ? body.detail : `HTTP ${status}`;

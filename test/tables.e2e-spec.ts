@@ -446,14 +446,12 @@ describe('Tables (e2e)', () => {
     });
     expect(unchanged.capacity).toBe(6);
 
-    // Other fields can still be edited without triggering the capacity check.
     await api()
       .patch(`/api/v1/tables/${table.id}`)
       .set('Authorization', admin.auth)
       .send({ area: 'Terrace' })
       .expect(200);
 
-    // Cancelling the booking releases the capacity constraint.
     await prisma.booking.update({
       where: { id: booking.id },
       data: { status: BookingStatus.CANCELLED },
@@ -477,7 +475,6 @@ describe('Tables (e2e)', () => {
       .expect(204);
     expect(deleted.text).toBe('');
 
-    // Idempotent second delete.
     await api()
       .delete(`/api/v1/tables/${table.id}`)
       .set('Authorization', admin.auth)
@@ -563,7 +560,6 @@ describe('Tables (e2e)', () => {
       .set('Authorization', admin.auth)
       .expect(204);
 
-    // An expired unpaid hold does not block deactivation.
     await createBooking({
       tableId: second.id,
       customerId: admin.id,
@@ -614,7 +610,6 @@ describe('Tables (e2e)', () => {
     const startsAt = new Date(Date.now() + 48 * HOUR);
     const endsAt = new Date(startsAt.getTime() + 2 * HOUR);
 
-    // A1: overlapping CONFIRMED booking -> blocks.
     await createBooking({
       tableId: a1.id,
       customerId: admin.id,
@@ -622,7 +617,6 @@ describe('Tables (e2e)', () => {
       endsAt: new Date(startsAt.getTime() + 90 * MINUTE),
       status: BookingStatus.CONFIRMED,
     });
-    // C1: active unpaid hold overlapping the window -> blocks.
     const hold = await createBooking({
       tableId: c1.id,
       customerId: admin.id,
@@ -631,8 +625,6 @@ describe('Tables (e2e)', () => {
       status: BookingStatus.PENDING_PAYMENT,
       paymentDueAt: new Date(Date.now() + 10 * MINUTE),
     });
-    // D1: expired unpaid hold overlapping -> ignored; plus a CONFIRMED
-    // booking that starts exactly at endsAt (touching edges do not overlap).
     await createBooking({
       tableId: d1.id,
       customerId: admin.id,
@@ -687,7 +679,6 @@ describe('Tables (e2e)', () => {
       'F1',
     ]);
 
-    // Once the hold on C1 expires it no longer blocks availability.
     await prisma.booking.update({
       where: { id: hold.id },
       data: { paymentDueAt: new Date(Date.now() - MINUTE) },

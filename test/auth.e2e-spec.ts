@@ -185,7 +185,6 @@ describe('Auth (e2e)', () => {
       .expect(401);
     expect(reuse.body.code).toBe('REFRESH_TOKEN_REUSED');
 
-    // Family-wide revocation: even the newest token is now rejected.
     const revokedNewer = await api()
       .post('/api/v1/auth/refresh')
       .send({ refreshToken: rotated.body.refreshToken })

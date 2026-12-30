@@ -19,7 +19,6 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const NPT_OFFSET_MS = 345 * MINUTE;
 
-/** A date in the future at 12:00 Nepal time, two hours long. */
 function futureSlot(daysAhead = 3): { startsAt: Date; endsAt: Date } {
   const nptNow = new Date(Date.now() + NPT_OFFSET_MS);
   const utcMidnight = Date.UTC(
@@ -125,7 +124,6 @@ describe('Branch isolation (e2e)', () => {
     const customer = await register('customer@example.com');
     const staffA = await staffFor(DEFAULT_BRANCH_ID, 'staff-a@example.com');
     const admin = await staffFor(null, 'admin@example.com');
-    // Promote admin user.
     const adminUser = await prisma.user.update({
       where: { email: 'admin@example.com' },
       data: { role: Role.ADMIN, branchId: null },
@@ -153,7 +151,6 @@ describe('Branch isolation (e2e)', () => {
     const bookingB = await createBookingRow(tableB.id, customer.id);
     const { startsAt, endsAt } = futureSlot(5);
 
-    // List is pinned to the staff member's branch.
     const listOwn = await api()
       .get('/api/v1/bookings')
       .set('Authorization', staffA.auth)
@@ -173,13 +170,11 @@ describe('Branch isolation (e2e)', () => {
       .expect(403);
     expect(listForbidden.body.code).toBe('BRANCH_FORBIDDEN');
 
-    // Reading a booking from another branch looks like a missing booking.
     await api()
       .get(`/api/v1/bookings/${bookingB.id}`)
       .set('Authorization', staffA.auth)
       .expect(404);
 
-    // Changing another branch's booking is blocked.
     await api()
       .post(`/api/v1/bookings/${bookingB.id}/cancel`)
       .set('Authorization', staffA.auth)
@@ -201,7 +196,6 @@ describe('Branch isolation (e2e)', () => {
       .send({ startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() })
       .expect(404);
 
-    // Staff cannot create a manual booking in another branch.
     const manualOther = await api()
       .post('/api/v1/bookings/manual')
       .set('Authorization', staffA.auth)
@@ -218,7 +212,6 @@ describe('Branch isolation (e2e)', () => {
       .expect(403);
     expect(manualOther.body.code).toBe('BRANCH_FORBIDDEN');
 
-    // Day view for another branch is forbidden; own branch shows only A.
     await api()
       .get(`/api/v1/bookings/day?date=2026-12-31&branchId=${branchB.id}`)
       .set('Authorization', staffA.auth)
@@ -230,7 +223,6 @@ describe('Branch isolation (e2e)', () => {
     expect(day.body.branchId).toBe(DEFAULT_BRANCH_ID);
     expect(day.body.tables.every((t: { name: string }) => t.name.startsWith('A'))).toBe(true);
 
-    // Admins see all branches.
     const adminList = await api()
       .get('/api/v1/bookings')
       .set('Authorization', adminAuth)
@@ -267,7 +259,6 @@ describe('Branch isolation (e2e)', () => {
     });
     const bookingB = await createBookingRow(tableB.id, customer.id);
 
-    // Public menu is still browsable per branch, active items only.
     const publicB = await api()
       .get(`/api/v1/menu?branchId=${branchB.id}`)
       .expect(200);
@@ -277,7 +268,6 @@ describe('Branch isolation (e2e)', () => {
       .expect(200);
     expect(publicInactive.body.map((m: { id: string }) => m.id)).toEqual([itemA.id]);
 
-    // Staff only read their own branch; inactive items are visible there.
     const staffOwn = await api()
       .get('/api/v1/menu?includeInactive=true')
       .set('Authorization', staffA.auth)
@@ -292,7 +282,6 @@ describe('Branch isolation (e2e)', () => {
       .expect(403);
     expect(staffOther.body.code).toBe('BRANCH_FORBIDDEN');
 
-    // Menu writes are admin-only, so staff cannot change branch B's menu.
     await api()
       .patch(`/api/v1/menu/${itemB.id}`)
       .set('Authorization', staffA.auth)
@@ -303,7 +292,6 @@ describe('Branch isolation (e2e)', () => {
     });
     expect(itemBAfter?.pricePaisa).toBe(itemB.pricePaisa);
 
-    // Pre-ordering on another branch's booking is blocked.
     const preOrder = await api()
       .put(`/api/v1/bookings/${bookingB.id}/items`)
       .set('Authorization', staffA.auth)
@@ -311,7 +299,6 @@ describe('Branch isolation (e2e)', () => {
       .expect(404);
     expect(preOrder.body.code).toBe('BOOKING_NOT_FOUND');
 
-    // Pre-ordering own branch works.
     const tableA = await prisma.table.create({
       data: { branchId: DEFAULT_BRANCH_ID, name: 'A1', capacity: 4 },
     });
@@ -393,7 +380,6 @@ describe('Branch isolation (e2e)', () => {
       .expect(403);
     expect(forbidden.body.code).toBe('BRANCH_FORBIDDEN');
 
-    // Staff without a branch cannot read analytics at all.
     const unassigned = await staffFor(null, 'unassigned@example.com');
     const noBranch = await api()
       .get('/api/v1/analytics/summary')

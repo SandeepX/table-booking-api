@@ -9,7 +9,6 @@ async function bootstrap(): Promise<void> {
   const config = app.get(ConfigService);
   const isProduction = config.get<string>('NODE_ENV') === 'production';
 
-  // Structured JSON logs in production, human-friendly colored logs otherwise.
   app.useLogger(new ConsoleLogger({ json: isProduction }));
   app.flushLogs();
 

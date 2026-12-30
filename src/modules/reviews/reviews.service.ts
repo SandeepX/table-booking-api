@@ -20,7 +20,6 @@ import {
 export class ReviewsService {
   constructor(private readonly reviews: ReviewsRepository) {}
 
-  /** Adds one review to the customer's own completed booking. */
   async create(
     bookingId: string,
     dto: CreateReviewDto,

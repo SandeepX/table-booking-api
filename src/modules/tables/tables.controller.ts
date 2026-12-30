@@ -45,7 +45,6 @@ import { TableAvailability, TablesService } from './tables.service';
 export class TablesController {
   constructor(private readonly tablesService: TablesService) {}
 
-  // Declared before ':id' so "availability" is not captured as a table id.
   @Public()
   @Get('availability')
   @ApiOperation({

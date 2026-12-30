@@ -5,7 +5,6 @@ import {
 } from '@nestjs/terminus';
 import { PrismaService } from '../prisma/prisma.service';
 
-/** Terminus v12 health indicator for PostgreSQL, checked via Prisma. */
 @Injectable()
 export class PrismaHealthIndicator {
   constructor(

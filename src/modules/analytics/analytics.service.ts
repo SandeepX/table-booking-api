@@ -60,7 +60,6 @@ export class AnalyticsService {
     query: AnalyticsQueryDto,
     actor: AuthenticatedUser,
   ): Promise<AnalyticsSummary> {
-    // Staff always see only their home branch; naming another branch is rejected.
     const branchId = await this.branches.resolveAccessibleBranchId(
       actor,
       query.branchId,
@@ -148,8 +147,6 @@ export class AnalyticsService {
     const noShowRate =
       completed + noShow > 0 ? noShow / (completed + noShow) : 0;
 
-    // Occupancy: booked table-minutes (each joined table counts) / open
-    // table-minutes (active tables x daily opening minutes).
     let bookedTableMinutes = 0;
     for (const booking of bookings) {
       if (

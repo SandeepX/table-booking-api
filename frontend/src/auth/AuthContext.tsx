@@ -58,7 +58,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Validate the stored access token on first load (auto-refreshes if needed).
   useEffect(() => {
     if (getSession()) {
       void refreshUser();
@@ -92,7 +91,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         await api.post('/auth/logout', { refreshToken }, { skipAuthRefresh: true });
       } catch {
-        // The local session is already cleared; server revocation is best-effort.
       }
     }
   }, []);

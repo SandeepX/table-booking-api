@@ -2,11 +2,6 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 
-/**
- * Shared ioredis client. BullMQ creates its own connections from the same
- * Redis settings; this client is used for health checks and lightweight
- * key/value needs.
- */
 @Injectable()
 export class RedisService implements OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);

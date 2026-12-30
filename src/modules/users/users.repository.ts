@@ -24,9 +24,7 @@ export type PublicUserRow = Prisma.UserGetPayload<{
 }>;
 
 export interface PublicUser extends PublicUserRow {
-  /** True when the customer has reached the repeat no-show threshold. */
   repeatNoShow: boolean;
-  /** Public URL of the profile image, or null when none is set. */
   imageUrl: string | null;
 }
 
@@ -150,7 +148,6 @@ export class UsersRepository {
     });
   }
 
-  /** Marks the email as verified if it is not verified yet. */
   async markEmailVerified(id: string, now: Date): Promise<void> {
     await this.prisma.user.updateMany({
       where: { id, emailVerifiedAt: null },
@@ -192,7 +189,6 @@ export class UsersRepository {
     return this.mapPublic(row);
   }
 
-  /** Updates the password hash and revokes every refresh token for the user. */
   async updatePasswordHash(id: string, passwordHash: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
@@ -246,10 +242,6 @@ export class UsersRepository {
     });
   }
 
-  /**
-   * Admin update. Deactivation revokes all refresh tokens in the same
-   * transaction so the user cannot mint new access tokens.
-   */
   async adminUpdate(id: string, data: AdminUpdateUserData): Promise<PublicUser> {
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.user.update({
@@ -276,7 +268,6 @@ export class UsersRepository {
     });
   }
 
-  /** Soft-deletes a user (isActive=false) and revokes all refresh tokens. */
   async deactivate(id: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({

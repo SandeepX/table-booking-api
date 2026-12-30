@@ -32,7 +32,6 @@ export class RefreshTokensRepository {
     });
   }
 
-  /** Revokes every still-active token in a rotation family. */
   async revokeFamily(familyId: string): Promise<number> {
     const result = await this.prisma.refreshToken.updateMany({
       where: { familyId, revokedAt: null },
@@ -41,11 +40,6 @@ export class RefreshTokensRepository {
     return result.count;
   }
 
-  /**
-   * Atomically consumes the presented token and creates its replacement.
-   * Returns replaced=false if another request already consumed/revoked it,
-   * which the caller treats as refresh-token reuse.
-   */
   claimAndCreateReplacement(
     params: ClaimAndReplaceParams,
   ): Promise<{ replaced: boolean; token: RefreshToken | null }> {

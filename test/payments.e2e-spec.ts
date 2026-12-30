@@ -199,8 +199,6 @@ describe('Payments & Notifications (e2e)', () => {
     offsetHours = 24,
     partySize = 2,
   ) {
-    // Anchor at 10:00 Nepal time a few days ahead so offsets 24/28/32/36h
-    // stay inside one operating day whatever the wall clock says.
     const NPT_OFFSET = 345 * 60 * 1000;
     const nptNow = new Date(Date.now() + NPT_OFFSET);
     const utcMidnight = Date.UTC(
@@ -293,7 +291,6 @@ describe('Payments & Notifications (e2e)', () => {
       },
     });
 
-    // Add a second INITIATED payment directly to verify sibling cancellation.
     const sibling = await prisma.payment.create({
       data: {
         bookingId: booking.id,
@@ -304,8 +301,6 @@ describe('Payments & Notifications (e2e)', () => {
       },
     });
 
-    // Duplicate initiation supersedes earlier attempts; test that separately.
-    // Here the signed callback confirms the booking and cancels the sibling.
     const payload = buildEsewaPayload({ transaction_uuid: paymentId });
     const callback = await api()
       .get('/api/v1/payments/callbacks/esewa')
@@ -343,14 +338,12 @@ describe('Payments & Notifications (e2e)', () => {
     expect(storedBooking?.status).toBe(BookingStatus.CONFIRMED);
     expect(storedBooking?.paymentDueAt).toBeNull();
 
-    // Booking state is visible through the bookings API.
     const bookingResponse = await api()
       .get(`/api/v1/bookings/${booking.id}`)
       .set('Authorization', customer.auth)
       .expect(200);
     expect(bookingResponse.body.status).toBe('CONFIRMED');
 
-    // Payment read endpoints enforce ownership.
     const ownPayment = await api()
       .get(`/api/v1/payments/${paymentId}`)
       .set('Authorization', customer.auth)
@@ -371,7 +364,6 @@ describe('Payments & Notifications (e2e)', () => {
       .set('Authorization', customer.auth)
       .expect(400);
 
-    // Confirmation email is delivered asynchronously.
     const mail = await waitForBookingEmail(booking.id);
     expect(mail.to).toBe('customer@example.com');
     expect(mail.subject).toContain('Your table booking is confirmed: T1');
@@ -379,7 +371,6 @@ describe('Payments & Notifications (e2e)', () => {
     expect(mail.text).toContain('Deposit: NPR 1,000.00');
     expect(mail.text).toContain('Window');
 
-    // Callback replay is idempotent: success redirect, no second email.
     const replay = await api()
       .get('/api/v1/payments/callbacks/esewa')
       .query({ data: encodeEsewaData(payload) })
@@ -493,7 +484,6 @@ describe('Payments & Notifications (e2e)', () => {
       .send({ provider: 'ESEWA' })
       .expect(404);
 
-    // Superseding: a new attempt cancels the previous INITIATED payment.
     const first = await initiateEsewa(customer.auth, booking.id);
     gateway.khaltiInitiate.mockResolvedValue({
       pidx: 'pidx-supersede',
@@ -516,7 +506,6 @@ describe('Payments & Notifications (e2e)', () => {
       'Superseded by a new payment attempt',
     );
 
-    // Staff may initiate on behalf of the customer.
     gateway.khaltiInitiate.mockResolvedValue({
       pidx: 'pidx-staff',
       paymentUrl: 'https://test-pay.khalti.com/?pidx=pidx-staff',
@@ -530,7 +519,6 @@ describe('Payments & Notifications (e2e)', () => {
       .expect(201);
     expect(staffInit.body.status).toBe('INITIATED');
 
-    // Confirmed booking cannot be paid again.
     const table2 = await makeTable('T2');
     const confirmedBooking = await createBooking(
       customer.auth,
@@ -549,7 +537,6 @@ describe('Payments & Notifications (e2e)', () => {
       .expect(409);
     expect(alreadyConfirmed.body.code).toBe('BOOKING_ALREADY_CONFIRMED');
 
-    // Expired hold is swept before payment initiation.
     const table3 = await makeTable('T3');
     const expiredBooking = await createBooking(
       customer.auth,
@@ -568,7 +555,6 @@ describe('Payments & Notifications (e2e)', () => {
       .expect(409);
     expect(expired.body.code).toBe('BOOKING_EXPIRED');
 
-    // Cancelled booking cannot be paid.
     const table4 = await makeTable('T4');
     const cancelledBooking = await createBooking(
       customer.auth,
@@ -650,7 +636,6 @@ describe('Payments & Notifications (e2e)', () => {
       'unknown_payment',
     );
 
-    // Signed non-COMPLETE payload marks payment FAILED.
     const failedPayload = buildEsewaPayload({
       transaction_uuid: payment1.id,
       status: 'CANCELED',
@@ -670,7 +655,6 @@ describe('Payments & Notifications (e2e)', () => {
       'eSewa reported status CANCELED',
     );
 
-    // Failure redirect without data: status API NOT_FOUND -> EXPIRED.
     const booking2 = await createBooking(customer.auth, table.id, 28, 2);
     const payment2 = await initiateEsewa(customer.auth, booking2.id);
     gateway.esewaCheckStatus.mockResolvedValue({
@@ -692,7 +676,6 @@ describe('Payments & Notifications (e2e)', () => {
         ?.status,
     ).toBe(PaymentStatus.EXPIRED);
 
-    // Failure redirect without data, but status API says COMPLETE -> success.
     const booking3 = await createBooking(customer.auth, table.id, 32, 2);
     const payment3 = await initiateEsewa(customer.auth, booking3.id);
     gateway.esewaCheckStatus.mockResolvedValue({
@@ -723,7 +706,6 @@ describe('Payments & Notifications (e2e)', () => {
     const customer = await register();
     const table = await makeTable('T1');
 
-    // Expired hold: booking still PENDING_PAYMENT in DB, payment INITIATED.
     const expiredBooking = await createBooking(customer.auth, table.id, 24, 2);
     const expiredPayment = await initiateEsewa(
       customer.auth,
@@ -756,8 +738,6 @@ describe('Payments & Notifications (e2e)', () => {
     expect(expiredPaymentAfter?.failureReason).toContain('hold expired');
     expect(expiredPaymentAfter?.verifiedAt).toBeNull();
 
-    // Cancelled booking: cancelling cancels INITIATED payments, and a late
-    // gateway proof can never confirm it.
     const cancelledBooking = await createBooking(
       customer.auth,
       table.id,
@@ -849,7 +829,6 @@ describe('Payments & Notifications (e2e)', () => {
       },
     });
 
-    // Pending lookup: client claims Completed, but lookup rules.
     gateway.khaltiLookup.mockResolvedValue({
       pidx: 'pidx-e2e-1',
       status: 'Pending',
@@ -873,7 +852,6 @@ describe('Payments & Notifications (e2e)', () => {
       (await prisma.payment.findUnique({ where: { id: paymentId } }))?.status,
     ).toBe(PaymentStatus.INITIATED);
 
-    // Amount mismatch from lookup is rejected.
     gateway.khaltiLookup.mockResolvedValue({
       pidx: 'pidx-e2e-1',
       status: 'Completed',
@@ -892,7 +870,6 @@ describe('Payments & Notifications (e2e)', () => {
       (await prisma.payment.findUnique({ where: { id: paymentId } }))?.status,
     ).toBe(PaymentStatus.INITIATED);
 
-    // Verified Completed lookup confirms the booking and sends one email.
     gateway.khaltiLookup.mockResolvedValue({
       pidx: 'pidx-e2e-1',
       status: 'Completed',
@@ -930,7 +907,6 @@ describe('Payments & Notifications (e2e)', () => {
       mailService.sentMessages.filter((m) => m.text.includes(booking.id)),
     ).toHaveLength(1);
 
-    // Expired link and user cancellation.
     gateway.khaltiInitiate.mockResolvedValue({
       pidx: 'pidx-e2e-2',
       paymentUrl: 'https://test-pay.khalti.com/?pidx=pidx-e2e-2',
@@ -994,7 +970,6 @@ describe('Payments & Notifications (e2e)', () => {
     expect(pay3After?.status).toBe(PaymentStatus.FAILED);
     expect(pay3After?.failureReason).toBe('Payment cancelled by user');
 
-    // Unknown / missing pidx.
     const unknown = await api()
       .get('/api/v1/payments/callbacks/khalti')
       .query({ pidx: 'unknown-pidx' })
@@ -1009,7 +984,6 @@ describe('Payments & Notifications (e2e)', () => {
       'missing_reference',
     );
 
-    // Gateway initiation failure -> 502, payment recorded FAILED.
     gateway.khaltiInitiate.mockRejectedValue(
       new PaymentGatewayError('Invalid token.', 'KHALTI'),
     );
@@ -1032,7 +1006,6 @@ describe('Payments & Notifications (e2e)', () => {
     const other = await register('other@example.com');
     const table = await makeTable('T1');
 
-    // eSewa lazy reconcile via status API.
     const booking1 = await createBooking(customer.auth, table.id, 24, 2);
     const payment1 = await initiateEsewa(customer.auth, booking1.id);
     gateway.esewaCheckStatus.mockResolvedValue({
@@ -1056,7 +1029,6 @@ describe('Payments & Notifications (e2e)', () => {
     ).toBe(BookingStatus.CONFIRMED);
     await waitForBookingEmail(booking1.id);
 
-    // Khalti lazy reconcile via lookup.
     gateway.khaltiInitiate.mockResolvedValue({
       pidx: 'pidx-lazy',
       paymentUrl: 'https://test-pay.khalti.com/?pidx=pidx-lazy',
@@ -1089,7 +1061,6 @@ describe('Payments & Notifications (e2e)', () => {
     ).toBe(BookingStatus.CONFIRMED);
     await waitForBookingEmail(booking2.id);
 
-    // Ownership is still enforced on lazy reconciliation reads.
     const otherRead = await api()
       .get(`/api/v1/payments/${payment1.id}`)
       .set('Authorization', other.auth)

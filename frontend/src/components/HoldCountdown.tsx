@@ -33,7 +33,6 @@ export function HoldCountdown({ dueAt }: { dueAt: string | null }) {
   );
 }
 
-/** Returns true while the hold is still active; re-renders every second. */
 export function useHoldActive(dueAt: string | null | undefined): boolean {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

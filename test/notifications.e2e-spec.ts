@@ -82,7 +82,7 @@ describe('Notifications (e2e)', () => {
       data: {
         customerId: userId,
         tableId: table.id,
-        startsAt: new Date('2027-03-05T12:30:00.000Z'), // 18:15 NPT
+        startsAt: new Date('2027-03-05T12:30:00.000Z'),
         endsAt: new Date('2027-03-05T14:30:00.000Z'),
         partySize: 4,
         status: overrides.status ?? BookingStatus.CONFIRMED,
@@ -134,7 +134,6 @@ describe('Notifications (e2e)', () => {
       delay: 2_000,
     });
 
-    // Dedupe: delayed second enqueue for the same booking sends nothing new.
     await notifications.enqueueBookingConfirmation(booking.id);
     await sleep(400);
     expect(

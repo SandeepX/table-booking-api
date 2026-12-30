@@ -85,7 +85,6 @@ export class WaitlistRepository {
     });
   }
 
-  /** Marks NOTIFIED entries whose hold window passed as EXPIRED. */
   async expireStale(now: Date): Promise<number> {
     const result = await this.prisma.waitlistEntry.updateMany({
       where: {
@@ -97,12 +96,6 @@ export class WaitlistRepository {
     return result.count;
   }
 
-  /**
-   * Atomically claims the oldest matching WAITING entry for one freed slot:
-   * expires stale holds, locks the first candidate with FOR UPDATE SKIP LOCKED,
-   * and moves it to NOTIFIED with a short hold. Concurrent calls skip the
-   * locked row, so only one guest gets the slot.
-   */
   async claimNextWaitingMatch(params: {
     branchId: string;
     startsAt: Date;
@@ -113,7 +106,6 @@ export class WaitlistRepository {
   }): Promise<WaitlistEntryWithRelations | null> {
     const slotKey = `${params.branchId}|${params.startsAt.toISOString()}|${params.endsAt.toISOString()}`;
     return this.prisma.$transaction(async (tx) => {
-      // Serialize notifications for the same freed slot window.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${slotKey}))`;
       await tx.waitlistEntry.updateMany({
         where: {
@@ -122,8 +114,6 @@ export class WaitlistRepository {
         },
         data: { status: WaitlistStatus.EXPIRED },
       });
-      // One active hold per overlapping window: do not let several guests
-      // receive the same opening while a hold is still running.
       const activeHold = await tx.waitlistEntry.findFirst({
         where: {
           branchId: params.branchId,

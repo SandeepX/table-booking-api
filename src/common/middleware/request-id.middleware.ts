@@ -4,10 +4,6 @@ import type { AppRequest } from '../interfaces/request-context.interface';
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{1,100}$/;
 
-/**
- * Ensures every request has a correlation id (reuses a sane incoming
- * `x-request-id`, otherwise generates one) and echoes it in the response.
- */
 export function requestIdMiddleware(
   req: AppRequest,
   res: Response,

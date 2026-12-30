@@ -45,10 +45,6 @@ function extractBearerToken(header: string | undefined): string | null {
   return match ? match[1] : null;
 }
 
-/**
- * Global authentication guard: every route requires a valid access JWT
- * unless it is decorated with @Public().
- */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
@@ -63,7 +59,6 @@ export class JwtAuthGuard implements CanActivate {
     ]);
     const request = context.switchToHttp().getRequest<AppRequest>();
     if (isPublic) {
-      // Best effort: attach the user on public routes when a valid token is sent.
       const publicToken = extractBearerToken(request.headers.authorization);
       if (publicToken) {
         try {
@@ -77,7 +72,6 @@ export class JwtAuthGuard implements CanActivate {
             };
           }
         } catch {
-          // Invalid tokens are ignored on public routes.
         }
       }
       return true;

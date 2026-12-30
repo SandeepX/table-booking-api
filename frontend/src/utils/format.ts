@@ -7,10 +7,8 @@ import type {
   Role,
 } from '../api/types';
 
-/** Nepal has no daylight saving; Asia/Kathmandu is permanently UTC+05:45. */
 export const NPT_OFFSET_MINUTES = 5 * 60 + 45;
 
-/** Frontend estimate only; the API is the source of truth for the deposit. */
 export const ESTIMATED_DEPOSIT_PER_SEAT_PAISA = Number(
   import.meta.env.VITE_DEPOSIT_PER_SEAT_PAISA ?? 50_000,
 );
@@ -51,7 +49,6 @@ const MONTHS_SHORT = [
 ];
 const WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-/** "Mon, 30 Dec 2026" in restaurant local time (NPT). */
 export function formatDateNpt(value: string | Date): string {
   const date = typeof value === 'string' ? new Date(value) : value;
   const parts = nptParts(date);
@@ -63,7 +60,6 @@ function weekdayIndexNpt(date: Date): number {
   return shifted.getUTCDay();
 }
 
-/** "6:00 PM" in restaurant local time (NPT). */
 export function formatTimeNpt(value: string | Date): string {
   const parts = nptParts(value);
   const period = parts.hour >= 12 ? 'PM' : 'AM';
@@ -71,7 +67,6 @@ export function formatTimeNpt(value: string | Date): string {
   return `${hour12}:${String(parts.minute).padStart(2, '0')} ${period}`;
 }
 
-/** "Mon, 30 Dec · 6:00 PM – 8:00 PM" */
 export function formatDateTimeRangeNpt(start: string, end: string): string {
   const startDate = new Date(start);
   const endDate = new Date(end);
@@ -91,20 +86,17 @@ export function formatShortDayNpt(value: string): { day: string; month: string; 
   };
 }
 
-/** Converts a `datetime-local` value (interpreted as NPT wall time) to ISO UTC. */
 export function nptInputToIso(value: string): string {
   const normalized = value.length === 16 ? `${value}:00` : value;
   return new Date(`${normalized}+05:45`).toISOString();
 }
 
-/** Converts an ISO timestamp to a `datetime-local` value in NPT wall time. */
 export function isoToNptInput(value: string | Date): string {
   const date = typeof value === 'string' ? new Date(value) : value;
   const shifted = new Date(date.getTime() + NPT_OFFSET_MINUTES * 60_000);
   return shifted.toISOString().slice(0, 16);
 }
 
-/** Default search: tomorrow 18:00–20:00 NPT. */
 export function defaultSearchWindow(): { start: string; end: string } {
   const nptNow = new Date(Date.now() + NPT_OFFSET_MINUTES * 60_000);
   const tomorrow = new Date(
@@ -149,7 +141,6 @@ export const PAYMENT_STATUS_TONES: Record<PaymentStatus, string> = {
   CANCELLED: 'gray',
 };
 
-/** Matches the backend REFUND_CUTOFF_HOURS default. */
 export const REFUND_CUTOFF_HOURS = 24;
 
 export const REFUND_STATUS_LABELS: Record<RefundStatus, string> = {

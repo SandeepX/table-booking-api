@@ -23,7 +23,7 @@ function makeBooking(): BookingWithRelations {
     id: '11111111-1111-4111-8111-111111111111',
     customerId: '22222222-2222-4222-8222-222222222222',
     tableId: '33333333-3333-4333-8333-333333333333',
-    startsAt: new Date('2026-12-30T12:15:00.000Z'), // 18:00 NPT
+    startsAt: new Date('2026-12-30T12:15:00.000Z'),
     endsAt: new Date('2026-12-30T14:15:00.000Z'),
     partySize: 3,
     status: BookingStatus.CONFIRMED,
@@ -65,7 +65,6 @@ describe('MailService', () => {
     expect(mail.text).toContain('Notes: Window seat <b>please</b>');
     expect(mail.html).toContain('T1 (Window)');
     expect(mail.html).toContain('NPR 1,500.00');
-    // HTML escapes user-supplied content.
     expect(mail.html).toContain('Window seat &lt;b&gt;please&lt;/b&gt;');
     expect(mail.html).not.toContain('<b>please</b>');
   });

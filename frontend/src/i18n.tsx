@@ -12,7 +12,6 @@ export type Language = 'en' | 'ne';
 
 const STORAGE_KEY = 'aangan.language';
 
-// English strings are the keys; Nepali is the translation.
 const NE: Record<string, string> = {
   'Mr. Incognito · table reservations': 'Mr. Incognito · टेबल बुकिङ',
   'restaurant reservations': 'रेस्टुरेन्ट टेबल बुकिङ',
@@ -172,7 +171,6 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     try {
       localStorage.setItem(STORAGE_KEY, language);
     } catch {
-      // ignore storage errors
     }
     document.documentElement.lang = language === 'ne' ? 'ne' : 'en';
   }, [language]);

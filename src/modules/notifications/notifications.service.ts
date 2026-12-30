@@ -37,10 +37,6 @@ export class NotificationsService {
     this.reminderHoursBefore = config.get<number>('REMINDER_HOURS_BEFORE', 2);
   }
 
-  /**
-   * Enqueues the booking confirmation email with a stable jobId so duplicate
-   * enqueues for the same booking yield one email.
-   */
   async enqueueBookingConfirmation(bookingId: string): Promise<void> {
     await this.notificationsQueue.add(
       BOOKING_CONFIRMATION_JOB,
@@ -50,10 +46,6 @@ export class NotificationsService {
     this.logger.log(`Enqueued booking confirmation email for ${bookingId}`);
   }
 
-  /**
-   * Schedules a "your table is in 2 hours" reminder via a delayed BullMQ job.
-   * Any previous reminder for the booking is removed first (e.g. reschedule).
-   */
   async enqueueBookingReminder(bookingId: string, startsAt: Date): Promise<void> {
     const delay =
       startsAt.getTime() -
@@ -126,7 +118,6 @@ export class NotificationsService {
     );
   }
 
-  /** Tells a waitlisted guest that a table opened up for their slot. */
   async enqueueWaitlistOpening(
     payload: WaitlistOpeningJobData,
   ): Promise<void> {

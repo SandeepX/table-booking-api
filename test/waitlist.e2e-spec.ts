@@ -157,9 +157,6 @@ describe('Waitlist single hold (e2e)', () => {
       }),
     ]);
 
-    // One call claims one guest; the other finds nothing left or claims the
-    // second guest for its own freed slot. Same single window: at most one
-    // guest may hold this slot.
     const entries = await prisma.waitlistEntry.findMany();
     const notified = entries.filter(
       (entry) => entry.status === WaitlistStatus.NOTIFIED,
@@ -213,7 +210,6 @@ describe('Waitlist single hold (e2e)', () => {
       .send({})
       .expect(200);
 
-    // Expire the first hold manually, then free the slot again.
     await prisma.waitlistEntry.update({
       where: { id: firstEntry.id },
       data: { expiresAt: new Date(Date.now() - MINUTE) },

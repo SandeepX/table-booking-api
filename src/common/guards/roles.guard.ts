@@ -12,11 +12,6 @@ import type {
   AppRole,
 } from '../interfaces/request-context.interface';
 
-/**
- * Global authorization guard: checks @Roles(...) metadata set on a handler
- * or controller class against the role in the verified access token.
- * Routes without @Roles() are allowed for any authenticated user.
- */
 @Injectable()
 export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}

@@ -366,15 +366,12 @@ describe('Users (e2e)', () => {
       .expect(400);
     expect(ownDelete.body.code).toBe('SELF_DEACTIVATION_NOT_ALLOWED');
 
-    // B demotes A; now B is the only active admin.
     await api()
       .patch(`/api/v1/users/${adminA.id}`)
       .set('Authorization', `Bearer ${adminB.accessToken}`)
       .send({ role: 'CUSTOMER' })
       .expect(200);
 
-    // A's access token still carries role ADMIN until expiry, but the
-    // service checks the database and refuses to remove the last admin.
     const lastAdmin = await api()
       .patch(`/api/v1/users/${adminB.id}`)
       .set('Authorization', `Bearer ${adminA.accessToken}`)

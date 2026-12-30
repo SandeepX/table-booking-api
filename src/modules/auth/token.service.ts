@@ -42,16 +42,10 @@ export class TokenService {
     this.refreshTtlDays = this.config.get<number>('REFRESH_TOKEN_TTL_DAYS', 7);
   }
 
-  /** Issues an access JWT + a new refresh token in a brand-new family. */
   issueTokens(user: User): Promise<IssuedTokens> {
     return this.createSession(user, randomUUID());
   }
 
-  /**
-   * Rotates a refresh token: consumes the presented token and returns a new
-   * token pair in the same family. A revoked/already-rotated token indicates
-   * reuse (theft or replay), so the entire family is revoked.
-   */
   async rotateRefreshToken(
     rawRefreshToken: string,
   ): Promise<{ user: User; tokens: IssuedTokens }> {
@@ -98,8 +92,6 @@ export class TokenService {
     });
 
     if (!result.replaced) {
-      // Another request consumed this token between our read and update:
-      // treat it as reuse and revoke the family (outside the rolled-back tx).
       await this.refreshTokens.revokeFamily(stored.familyId);
       throw new UnauthorizedException(
         'Refresh token reuse detected; session has been revoked',
@@ -120,7 +112,6 @@ export class TokenService {
     };
   }
 
-  /** Revokes the whole refresh-token family for the presented token. */
   async revokeRefreshToken(rawRefreshToken: string): Promise<void> {
     const stored = await this.refreshTokens.findByTokenHash(
       this.hashToken(rawRefreshToken),

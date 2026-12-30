@@ -57,7 +57,6 @@ function appendQuery(url: string, params: Record<string, string | undefined>): s
 }
 
 function decodeEsewaCallbackData(raw: string): Record<string, unknown> {
-  // Base64 uses '+', which URL decoding turns into spaces if not re-encoded.
   const normalized = raw.replace(/ /g, '+');
   const decoded = Buffer.from(normalized, 'base64').toString('utf8');
   const parsed: unknown = JSON.parse(decoded);
@@ -102,12 +101,6 @@ export class PaymentsService {
     this.khaltiCallbackUrl = `${callbacksBase}/khalti`;
   }
 
-  /**
-   * Initiates a deposit payment for the customer's PENDING_PAYMENT booking.
-   * Amount is always the server-stored deposit; a previous INITIATED attempt
-   * is superseded. eSewa returns signed POST form fields; Khalti returns a
-   * hosted payment URL obtained via a server-side API call.
-   */
   async initiate(
     bookingId: string,
     dto: CreatePaymentDto,
@@ -225,11 +218,6 @@ export class PaymentsService {
     };
   }
 
-  /**
-   * Returns a payment, lazily reconciling INITIATED payments against the
-   * gateway status API (for eSewa: status lookup by transaction_uuid; for
-   * Khalti: lookup by pidx). Gateway errors leave the payment unchanged.
-   */
   async getById(
     id: string,
     actor: AuthenticatedUser,
@@ -305,7 +293,6 @@ export class PaymentsService {
         `eSewa reported status ${status.status}`,
       );
     }
-    // PENDING / AMBIGUOUS / PARTIAL_REFUND: keep INITIATED for future checks.
   }
 
   private async reconcileKhalti(payment: PaymentWithBooking): Promise<void> {
@@ -365,11 +352,6 @@ export class PaymentsService {
     }
   }
 
-  /**
-   * Completes a gateway-verified payment. Enqueues the confirmation email
-   * exactly once, only on the INITIATED -> COMPLETED transition that also
-   * confirms the booking.
-   */
   private async finalizeCompletion(
     payment: PaymentWithBooking,
     verification: { transactionId: string | null; raw: unknown },
@@ -399,8 +381,6 @@ export class PaymentsService {
           payment.booking.startsAt,
         );
       } catch (error) {
-        // The booking is confirmed; surface the queue failure in logs so it
-        // can be alerted on without failing the gateway callback.
         this.logger.error(
           `Booking ${payment.bookingId} confirmed but confirmation email could not be enqueued: ${
             error instanceof Error ? error.message : 'unknown error'
@@ -411,12 +391,6 @@ export class PaymentsService {
     return result;
   }
 
-  /**
-   * eSewa redirect handler. Success callbacks carry base64 JSON in `data`
-   * with an HMAC signature that is verified before completion; failure
-   * callbacks (or unverifiable data) are checked through the status API by
-   * transaction_uuid, which is our payment id.
-   */
   async handleEsewaCallback(
     query: Record<string, unknown>,
   ): Promise<string> {
@@ -540,11 +514,6 @@ export class PaymentsService {
     return this.redirectForCompletion(result, payment);
   }
 
-  /**
-   * Khalti redirect handler. Query parameters are never trusted; the payment
-   * is verified via the server-side lookup API and only `Completed` with a
-   * matching amount confirms the booking.
-   */
   async handleKhaltiCallback(query: Record<string, unknown>): Promise<string> {
     const pidx = stringParam(query.pidx);
     if (!pidx) {

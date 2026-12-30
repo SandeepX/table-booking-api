@@ -10,7 +10,6 @@ export interface DayWindow {
   isClosed: boolean;
   openMinute: number | null;
   closeMinute: number | null;
-  /** Holiday name or weekday label for display. */
   label: string;
   holidayName: string | null;
 }
@@ -130,13 +129,11 @@ export class ScheduleService {
     }
   }
 
-  /** Resolves the effective operating window for an NPT calendar date. */
   async getDayWindow(date: string, branchId?: string): Promise<DayWindow> {
     const resolvedBranchId = await this.branches.resolveBranchId(branchId);
     return this.getDayWindowForBranch(date, resolvedBranchId);
   }
 
-  /** Same as getDayWindow, with an already resolved branch id. */
   async getDayWindowForBranch(
     date: string,
     branchId: string,
@@ -177,10 +174,6 @@ export class ScheduleService {
     };
   }
 
-  /**
-   * Rejects bookings outside opening hours or on closed days/holidays.
-   * Both start and end must fall within the same NPT day's operating window.
-   */
   async assertOpenForBooking(
     startsAt: Date,
     endsAt: Date,
@@ -194,7 +187,6 @@ export class ScheduleService {
     );
   }
 
-  /** Same as assertOpenForBooking, with an already resolved branch id. */
   async assertOpenForBookingInBranch(
     startsAt: Date,
     endsAt: Date,
@@ -220,7 +212,6 @@ export class ScheduleService {
       const startUtc = Date.parse(`${start.date}T00:00:00.000Z`);
       const endUtc = Date.parse(`${end.date}T00:00:00.000Z`);
       const oneDay = 24 * 60 * 60 * 1000;
-      // An end at exactly 00:00 the next day is allowed when closing at 24:00.
       if (end.minute === 0 && endUtc - startUtc === oneDay && window.closeMinute === 1440) {
         endMinute = 1440;
       } else {

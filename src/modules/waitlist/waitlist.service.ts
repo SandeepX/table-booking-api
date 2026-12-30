@@ -149,13 +149,6 @@ export class WaitlistService {
     });
   }
 
-  /**
-   * Called when a booking is cancelled and a slot opens. Atomically claims
-   * the oldest matching WAITING guest in the same branch whose time window
-   * overlaps and whose party fits the freed capacity. Only that one guest
-   * gets the 30-minute hold and the email, so several guests cannot grab the
-   * same opening at once.
-   */
   async notifyForFreedSlot(params: {
     branchId: string;
     startsAt: Date;

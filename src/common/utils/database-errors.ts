@@ -1,4 +1,3 @@
-/** Detects Prisma unique violations (P2002) or raw PostgreSQL 23505 errors. */
 export function isUniqueConstraintError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const record = error as Record<string, unknown>;
@@ -13,11 +12,6 @@ export function isUniqueConstraintError(error: unknown): boolean {
   return isUniqueConstraintError(record.cause);
 }
 
-/**
- * Detects PostgreSQL exclusion constraint violations (SQLSTATE 23P01), e.g.
- * the booking_no_overlap constraint on Booking(tableId, tstzrange(...)).
- * Prisma/pg may wrap the driver error in several layers (cause/meta).
- */
 export function isExclusionConstraintError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const record = error as Record<string, unknown>;

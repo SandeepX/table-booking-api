@@ -8,10 +8,6 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../generated/prisma/client';
 
-/**
- * Prisma 7 client using the node-postgres driver adapter (Rust-free).
- * The connection string comes from validated env (DATABASE_URL).
- */
 @Injectable()
 export class PrismaService
   extends PrismaClient

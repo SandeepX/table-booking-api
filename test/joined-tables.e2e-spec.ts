@@ -90,7 +90,6 @@ describe('Joined table overlap protection (e2e)', () => {
       },
     });
 
-    // Another booking whose PRIMARY table is the joined table T2.
     await expectOverlapRejected(
       prisma.booking.create({
         data: {
@@ -105,7 +104,6 @@ describe('Joined table overlap protection (e2e)', () => {
       }),
     );
 
-    // Another booking that only JOINS the already-joined table T2.
     await expectOverlapRejected(
       prisma.booking.create({
         data: {
@@ -121,7 +119,6 @@ describe('Joined table overlap protection (e2e)', () => {
       }),
     );
 
-    // Adjacent slots on T2 are still allowed.
     await prisma.booking.create({
       data: {
         tableId: t2.id,
@@ -134,8 +131,6 @@ describe('Joined table overlap protection (e2e)', () => {
       },
     });
 
-    // Moving the first booking to a time that clashes on its joined table T2
-    // is rejected too.
     await expect(
       prisma.booking.update({
         where: { id: first.id },
@@ -174,7 +169,6 @@ describe('Joined table overlap protection (e2e)', () => {
       },
     });
 
-    // T2 is occupied only as a joined table of the first booking.
     const conflict = await api()
       .post('/api/v1/bookings')
       .set('Authorization', other.auth)
@@ -187,7 +181,6 @@ describe('Joined table overlap protection (e2e)', () => {
       .expect(409);
     expect(conflict.body.code).toBe('BOOKING_CONFLICT');
 
-    // A different table is free.
     await api()
       .post('/api/v1/bookings')
       .set('Authorization', other.auth)
