@@ -14,6 +14,7 @@ import { isUniqueConstraintError } from '../../common/utils/database-errors';
 import { Role, Table } from '../../generated/prisma/client';
 import { BranchesService } from '../branches/branches.service';
 import { ScheduleService } from '../schedule/schedule.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { CreateTableDto } from './dto/create-table.dto';
 import { ListTablesQueryDto } from './dto/list-tables-query.dto';
 import { TableAvailabilityQueryDto } from './dto/table-availability-query.dto';
@@ -53,6 +54,7 @@ export class TablesService {
     private readonly tables: TablesRepository,
     private readonly schedule: ScheduleService,
     private readonly branches: BranchesService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   async create(dto: CreateTableDto): Promise<Table> {
@@ -66,12 +68,18 @@ export class TablesService {
     }
 
     try {
-      return await this.tables.create({
+      const table = await this.tables.create({
         branchId,
         name,
         capacity: dto.capacity,
         area: dto.area ?? null,
       });
+      this.realtime.publish({
+        type: 'table.updated',
+        branchId,
+        tableId: table.id,
+      });
+      return table;
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         throw new ConflictException('A table with this name already exists', {
@@ -161,12 +169,18 @@ export class TablesService {
     }
 
     try {
-      return await this.tables.update(id, {
+      const table = await this.tables.update(id, {
         ...(normalizedName !== undefined ? { name: normalizedName } : {}),
         ...(dto.capacity !== undefined ? { capacity: dto.capacity } : {}),
         ...(dto.area !== undefined ? { area: dto.area ?? null } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       });
+      this.realtime.publish({
+        type: 'table.updated',
+        branchId: table.branchId,
+        tableId: table.id,
+      });
+      return table;
     } catch (error) {
       if (error instanceof TableCapacityConflictError) {
         throw new ConflictException(
@@ -201,6 +215,11 @@ export class TablesService {
     await this.assertNoUpcomingBlockingBookings(id);
     try {
       await this.tables.deactivate(id);
+      this.realtime.publish({
+        type: 'table.updated',
+        branchId: target.branchId,
+        tableId: id,
+      });
     } catch (error) {
       if (error instanceof TableHasUpcomingBookingsError) {
         throw new ConflictException(

@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { PrismaService } from '../src/infra/prisma/prisma.service';
+import { nptWallClock, nptWallTimeToUtc } from '../src/common/utils/npt-time';
 import {
   BookingStatus,
   PaymentProvider,
@@ -293,6 +294,7 @@ describe('Bookings (e2e)', () => {
     const table = await makeTable('T1', 4);
 
     const dayStart = new Date(Date.now() + DAY);
+    dayStart.setUTCHours(6, 15, 0, 0); // 12:00 Nepal time, avoids midnight crossings
     const at = (hoursFromDayStart: number) =>
       new Date(dayStart.getTime() + hoursFromDayStart * HOUR);
     const create = (startHour: number, durationHours = 2) =>
@@ -365,6 +367,7 @@ describe('Bookings (e2e)', () => {
     const customer = await register();
     const table = await makeTable('T1', 4);
     const startsAt = new Date(Date.now() + DAY);
+    startsAt.setUTCHours(6, 15, 0, 0); // 12:00 Nepal time, avoids midnight crossings
     const endsAt = new Date(startsAt.getTime() + 2 * HOUR);
 
     const first = await api()
@@ -408,7 +411,7 @@ describe('Bookings (e2e)', () => {
       .send({
         tableId: table.id,
         startsAt: new Date(startsAt.getTime() + 3 * HOUR).toISOString(),
-        endsAt: new Date(startsAt.getTime() + 5 * HOUR).toISOString(),
+        endsAt: new Date(startsAt.getTime() + 4 * HOUR).toISOString(),
         partySize: 2,
       })
       .expect(201);
@@ -436,7 +439,10 @@ describe('Bookings (e2e)', () => {
 
     const table1 = await makeTable('T1', 4);
     const table2 = await makeTable('T2', 4);
-    const base = new Date(Date.now() + DAY);
+    const base = nptWallTimeToUtc(
+      nptWallClock(new Date(Date.now() + DAY)).date,
+      12 * 60,
+    );
     const at = (hours: number) => new Date(base.getTime() + hours * HOUR);
 
     const bookingA1 = await api()

@@ -4,6 +4,7 @@ import {
   IsDateString,
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -110,4 +111,9 @@ export class CreateManualBookingDto {
   @IsString()
   @MaxLength(500)
   notes?: string | null;
+
+  @ApiPropertyOptional({ enum: ['en', 'ne'] })
+  @IsOptional()
+  @IsIn(['en', 'ne'])
+  language?: 'en' | 'ne';
 }

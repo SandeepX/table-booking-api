@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
 import type { User } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { useI18n } from '../i18n';
 import { Alert } from '../components/Alert';
 import { LogoutIcon, ShieldIcon } from '../components/icons';
 import { Badge, RoleBadge } from '../components/StatusBadge';
@@ -10,10 +11,14 @@ import { formatDateNpt, initials } from '../utils/format';
 
 export function ProfilePage() {
   const { user, logout, updateUserLocal } = useAuth();
+  const { language, setLanguage, t } = useI18n();
   const navigate = useNavigate();
 
   const [name, setName] = useState(user?.name ?? '');
   const [phone, setPhone] = useState(user?.phone ?? '');
+  const [preferredLanguage, setPreferredLanguage] = useState<'en' | 'ne'>(
+    user?.preferredLanguage ?? language,
+  );
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
@@ -44,8 +49,10 @@ export function ProfilePage() {
       const updated = await api.patch<User>('/users/me', {
         name: name.trim(),
         phone: trimmedPhone ? trimmedPhone : null,
+        preferredLanguage,
       });
       updateUserLocal(updated);
+      setLanguage(preferredLanguage);
       setName(updated.name);
       setPhone(updated.phone ?? '');
       setProfileNotice('Profile updated.');
@@ -96,10 +103,10 @@ export function ProfilePage() {
     <section className="container page">
       <div className="page-head">
         <div>
-          <span className="eyebrow">Account</span>
-          <h1 className="page-title">Profile &amp; security</h1>
+          <span className="eyebrow">{t('Profile')}</span>
+          <h1 className="page-title">{t('Profile & security')}</h1>
           <p className="page-sub">
-            Keep your contact details up to date and rotate your password regularly.
+            {t('Keep your contact details up to date and rotate your password regularly.')}
           </p>
         </div>
       </div>
@@ -116,19 +123,26 @@ export function ProfilePage() {
             <Badge tone={user.isActive ? 'green' : 'gray'}>
               {user.isActive ? 'Active' : 'Deactivated'}
             </Badge>
+            {user.repeatNoShow && (
+              <Badge tone="amber">{t('Repeat no-show')}</Badge>
+            )}
           </div>
           <dl className="profile-meta">
             <div>
-              <dt>Phone</dt>
-              <dd>{user.phone ?? 'Not added'}</dd>
+              <dt>{t('Phone')}</dt>
+              <dd>{user.phone ?? t('Not added')}</dd>
             </div>
             <div>
-              <dt>Member since</dt>
+              <dt>{t('No-shows')}</dt>
+              <dd>{user.noShowCount ?? 0}</dd>
+            </div>
+            <div>
+              <dt>{t('Member since')}</dt>
               <dd>{formatDateNpt(user.createdAt)}</dd>
             </div>
           </dl>
           <button type="button" className="btn btn--ghost btn--full" onClick={() => void handleSignOut()}>
-            <LogoutIcon size={16} /> Sign out
+            <LogoutIcon size={16} /> {t('Sign out')}
           </button>
         </aside>
 
@@ -136,8 +150,8 @@ export function ProfilePage() {
           <div className="card form-card">
             <div className="card-head">
               <div>
-                <span className="eyebrow">Details</span>
-                <h2>Personal information</h2>
+                <span className="eyebrow">{t('Details')}</span>
+                <h2>{t('Personal information')}</h2>
               </div>
             </div>
             {profileNotice && (
@@ -149,7 +163,7 @@ export function ProfilePage() {
             <form onSubmit={handleProfileSubmit} className="stack">
               <div className="form-grid">
                 <label className="field">
-                  <span className="field-label">Full name</span>
+                  <span className="field-label">{t('Full name')}</span>
                   <input
                     type="text"
                     value={name}
@@ -161,7 +175,7 @@ export function ProfilePage() {
                 </label>
                 <label className="field">
                   <span className="field-label">
-                    Phone <span className="field-optional">optional</span>
+                    {t('Phone')} <span className="field-optional">{t('optional')}</span>
                   </span>
                   <input
                     type="tel"
@@ -172,7 +186,19 @@ export function ProfilePage() {
                 </label>
               </div>
               <label className="field">
-                <span className="field-label">Email</span>
+                <span className="field-label">{t('Preferred language')}</span>
+                <select
+                  value={preferredLanguage}
+                  onChange={(event) =>
+                    setPreferredLanguage(event.target.value as 'en' | 'ne')
+                  }
+                >
+                  <option value="en">English</option>
+                  <option value="ne">नेपाली</option>
+                </select>
+              </label>
+              <label className="field">
+                <span className="field-label">{t('Email')}</span>
                 <input type="email" value={user.email} disabled readOnly />
                 <span className="field-hint">
                   Email is used for sign-in and booking confirmations and can&apos;t be
@@ -181,7 +207,7 @@ export function ProfilePage() {
               </label>
               <div className="form-actions">
                 <button type="submit" className="btn btn--primary" disabled={profileBusy}>
-                  {profileBusy ? 'Saving…' : 'Save profile'}
+                  {profileBusy ? t('Saving…') : t('Save profile')}
                 </button>
               </div>
             </form>

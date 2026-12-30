@@ -7,7 +7,15 @@ import {
 } from '../../generated/prisma/client';
 
 export const WAITLIST_INCLUDE = {
-  customer: { select: { id: true, name: true, email: true, phone: true } },
+  customer: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      preferredLanguage: true,
+    },
+  },
   branch: { select: { id: true, name: true } },
 } satisfies Prisma.WaitlistEntryInclude;
 
@@ -24,6 +32,7 @@ export interface CreateWaitlistData {
   partySize: number;
   startsAt: Date;
   endsAt: Date;
+  language: string;
 }
 
 export interface ListWaitlistParams {

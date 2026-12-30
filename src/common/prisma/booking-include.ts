@@ -9,7 +9,22 @@ export const BOOKING_INCLUDE = {
       table: { select: { id: true, name: true, capacity: true, area: true } },
     },
   },
-  customer: { select: { id: true, name: true, email: true, phone: true } },
+  customer: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      noShowCount: true,
+      preferredLanguage: true,
+    },
+  },
+  promoCode: {
+    select: { id: true, code: true, discountPercent: true },
+  },
+  specialEvent: {
+    select: { id: true, name: true, startDate: true, endDate: true },
+  },
   items: {
     select: {
       id: true,

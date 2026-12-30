@@ -42,7 +42,11 @@ export class UsersService {
   async updateMe(userId: string, dto: UpdateProfileDto): Promise<PublicUser> {
     await this.getMe(userId);
 
-    if (dto.name === undefined && dto.phone === undefined) {
+    if (
+      dto.name === undefined &&
+      dto.phone === undefined &&
+      dto.preferredLanguage === undefined
+    ) {
       throw new BadRequestException('At least one field must be provided', {
         errorCode: 'NO_UPDATE_FIELDS',
       });
@@ -51,6 +55,9 @@ export class UsersService {
     return this.users.updateProfile(userId, {
       ...(dto.name !== undefined ? { name: dto.name } : {}),
       ...(dto.phone !== undefined ? { phone: dto.phone ?? null } : {}),
+      ...(dto.preferredLanguage !== undefined
+        ? { preferredLanguage: dto.preferredLanguage }
+        : {}),
     });
   }
 

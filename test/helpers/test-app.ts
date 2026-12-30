@@ -49,7 +49,7 @@ export async function createTestApp(
 export async function resetDatabase(app: INestApplication): Promise<void> {
   const prisma = app.get(PrismaService);
   await prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE "Payment", "BookingItem", "BookingTable", "Review", "WaitlistEntry", "MenuItem", "Booking", "Table", "RefreshToken", "AuthToken", "User", "Holiday", "OpeningHour", "Branch" RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE "AuditLog", "Payment", "BookingItem", "BookingTable", "Review", "WaitlistEntry", "SpecialEventMenuItem", "SpecialEvent", "PromoCode", "MenuItem", "Booking", "Table", "RefreshToken", "AuthToken", "User", "Holiday", "OpeningHour", "Branch" RESTART IDENTITY CASCADE',
   );
   await prisma.branch.create({
     data: {

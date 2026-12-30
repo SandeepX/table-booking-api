@@ -62,7 +62,7 @@ services:
       ESEWA_PRODUCT_CODE: EPAYTEST
       ESEWA_SECRET_KEY: "8gBm/:&EnhH.1/q"
       ESEWA_FORM_URL: https://rc-epay.esewa.com.np/api/epay/main/v2/form
-      ESEWA_STATUS_URL: https://rc-epay.esewa.com.np/api/epay/transaction/status/
+      ESEWA_STATUS_URL: https://rc.esewa.com.np/api/epay/transaction/status/
       KHALTI_BASE_URL: https://dev.khalti.com/api/v2
       KHALTI_SECRET_KEY: test-khalti-secret-key
       MAIL_TRANSPORT: smtp

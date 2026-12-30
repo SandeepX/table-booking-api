@@ -5,6 +5,7 @@ import { NotificationsProcessor } from './notifications.processor';
 import { MailService } from './mail.service';
 import { NOTIFICATIONS_QUEUE } from './notifications.constants';
 import { NotificationsService } from './notifications.service';
+import { SmsService } from './sms.service';
 
 @Module({
   imports: [
@@ -21,7 +22,7 @@ import { NotificationsService } from './notifications.service';
     }),
     BullModule.registerQueue({ name: NOTIFICATIONS_QUEUE }),
   ],
-  providers: [NotificationsService, NotificationsProcessor, MailService],
-  exports: [NotificationsService, MailService],
+  providers: [NotificationsService, NotificationsProcessor, MailService, SmsService],
+  exports: [NotificationsService, MailService, SmsService],
 })
 export class NotificationsModule {}

@@ -84,6 +84,7 @@ export class WaitlistService {
       partySize: dto.partySize,
       startsAt,
       endsAt,
+      language: dto.language ?? 'en',
     });
   }
 
@@ -180,6 +181,7 @@ export class WaitlistService {
 
     const to = claimed.customer?.email ?? claimed.guestEmail;
     const name = claimed.customer?.name ?? claimed.guestName ?? 'Guest';
+    const phone = claimed.customer?.phone ?? claimed.guestPhone;
     if (to) {
       try {
         await this.notifications.enqueueWaitlistOpening({
@@ -187,6 +189,8 @@ export class WaitlistService {
           name,
           startsAt: claimed.startsAt.toISOString(),
           partySize: claimed.partySize,
+          phone: phone ?? null,
+          language: claimed.language,
         });
       } catch (error) {
         this.logger.error(

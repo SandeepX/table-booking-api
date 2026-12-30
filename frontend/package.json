@@ -2,7 +2,7 @@
   "name": "aangan-web",
   "private": true,
   "version": "1.0.0",
-  "description": "Frontend for the Aangan restaurant table booking API",
+  "description": "Frontend for the Mr. Incognito restaurant table booking API",
   "type": "module",
   "scripts": {
     "dev": "vite",

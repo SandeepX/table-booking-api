@@ -1,7 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import nodemailer, { Transporter } from 'nodemailer';
+import QRCode from 'qrcode';
 import type { BookingWithRelations } from '../bookings/bookings.repository';
+import {
+  Language,
+  authEmailCopy,
+  bookingEmailCopy,
+  normalizeLanguage,
+  waitlistEmailCopy,
+} from './messages';
 
 export interface SentMail {
   to: string;
@@ -10,6 +18,13 @@ export interface SentMail {
   html: string;
   messageId?: string;
   sentAt: Date;
+}
+
+interface MailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType: string;
+  cid: string;
 }
 
 export type BookingEmailKind =
@@ -113,62 +128,76 @@ export class MailService {
 
     const startsAt = formatNpt(booking.startsAt);
     const endsAt = formatNpt(booking.endsAt);
-    const heading: Record<BookingEmailKind, string> = {
-      confirmation: 'Your table booking is confirmed',
-      reminder: 'Reminder: your table is coming up soon',
-      cancellation: 'Your table booking has been cancelled',
-      reschedule: 'Your booking details have been updated',
-    };
-    const subject = `${heading[kind]}: ${booking.table.name} on ${formatNpt(booking.startsAt)}`;
+    const lang = normalizeLanguage(booking.language);
+    const copy = bookingEmailCopy[lang];
+    const heading = copy.heading[kind];
+    const subject = `${heading}: ${booking.table.name} on ${formatNpt(booking.startsAt)}`;
     const details: Array<[string, string]> = [
-      ['Booking reference', booking.id],
+      [copy.labels.reference, booking.id],
       [
-        'Table',
+        copy.labels.table,
         `${booking.table.name}${booking.table.area ? ` (${booking.table.area})` : ''}`,
       ],
-      ['Date & time', `${startsAt} - ${endsAt} (Nepal time)`],
-      ['Party size', String(booking.partySize)],
+      [copy.labels.dateTime, copy.dateTimeValue(startsAt, endsAt)],
+      [copy.labels.partySize, String(booking.partySize)],
     ];
     if (booking.depositAmountPaisa > 0) {
-      details.push(['Deposit', formatNpr(booking.depositAmountPaisa)]);
+      details.push([copy.labels.deposit, formatNpr(booking.depositAmountPaisa)]);
     }
-    if (booking.notes) details.push(['Notes', booking.notes]);
+    if (booking.notes) details.push([copy.labels.notes, booking.notes]);
     if (kind === 'cancellation' && booking.cancellationReason) {
-      details.push(['Cancellation reason', booking.cancellationReason]);
+      details.push([copy.labels.cancellationReason, booking.cancellationReason]);
+    }
+    const showQr = kind === 'confirmation' && Boolean(booking.checkInCode);
+    if (showQr && booking.checkInCode) {
+      details.push([copy.labels.checkInCode, booking.checkInCode]);
     }
 
     const refundLine =
       kind === 'cancellation'
         ? booking.payments.find((payment) => payment.refundStatus !== 'NONE')
             ?.refundStatus === 'PENDING'
-          ? 'Your paid deposit qualifies for a full refund and our team will process it shortly.'
-          : 'Any deposit paid for this booking is not eligible for a refund under our cancellation policy.'
+          ? copy.refundPending
+          : copy.refundNotEligible
         : null;
 
-    const closing: Record<BookingEmailKind, string> = {
-      confirmation: 'Please arrive on time. Contact the restaurant if you need to change your booking.',
-      reminder: 'We look forward to welcoming you. Please let us know if your plans have changed.',
-      cancellation: 'You can make a new reservation anytime on our website.',
-      reschedule: 'Please arrive at your updated time. Contact us if you need any further changes.',
-    };
+    const closing = copy.closing[kind];
 
     const text = [
-      `Hi ${recipient.name},`,
+      copy.hello(recipient.name),
       '',
-      heading[kind],
+      heading,
       '',
       ...details.map(([label, value]) => `${label}: ${value}`),
       ...(refundLine ? ['', refundLine] : []),
+      ...(showQr ? ['', copy.qrHint] : []),
       '',
-      closing[kind],
+      closing,
       '',
-      'Aangan',
+      copy.brand,
     ].join('\n');
+
+    const attachments: MailAttachment[] = [];
+    let qrBlock = '';
+    if (showQr && booking.checkInCode) {
+      const qrPng = await QRCode.toBuffer(`AANGAN:${booking.checkInCode}`, {
+        type: 'png',
+        width: 240,
+        margin: 1,
+      });
+      attachments.push({
+        filename: 'aangan-check-in-qr.png',
+        content: qrPng,
+        contentType: 'image/png',
+        cid: 'checkin-qr@aangan',
+      });
+      qrBlock = `<div style="margin-top:16px;"><img src="cid:checkin-qr@aangan" width="180" height="180" alt="Check-in QR code" /><p style="color:#6b7280;">${escapeHtml(copy.qrHint)}</p></div>`;
+    }
 
     const html = `
       <div style="font-family: Arial, Helvetica, sans-serif; line-height: 1.5; color: #1f2937;">
-        <p>Hi ${escapeHtml(recipient.name)},</p>
-        <p><strong>${escapeHtml(heading[kind])}</strong>.</p>
+        <p>${escapeHtml(copy.hello(recipient.name))}</p>
+        <p><strong>${escapeHtml(heading)}</strong>.</p>
         <table cellpadding="6" cellspacing="0" style="border-collapse: collapse; border: 1px solid #e5e7eb;">
           ${details
             .map(
@@ -177,9 +206,10 @@ export class MailService {
             )
             .join('')}
         </table>
+        ${qrBlock}
         ${refundLine ? `<p>${escapeHtml(refundLine)}</p>` : ''}
-        <p>${escapeHtml(closing[kind])}</p>
-        <p>Aangan</p>
+        <p>${escapeHtml(closing)}</p>
+        <p>${escapeHtml(copy.brand)}</p>
       </div>
     `.trim();
 
@@ -189,6 +219,7 @@ export class MailService {
       text,
       html,
       label: `${kind} email`,
+      ...(attachments.length > 0 ? { attachments } : {}),
     });
   }
 
@@ -200,26 +231,29 @@ export class MailService {
     to: string,
     name: string,
     token: string,
+    language?: string,
   ): Promise<void> {
+    const lang: Language = normalizeLanguage(language);
+    const copy = authEmailCopy[lang];
     const link = `${this.frontendUrl}/verify-email?token=${encodeURIComponent(token)}`;
-    const subject = 'Verify your Aangan email address';
+    const subject = copy.verifySubject;
     const text = [
-      `Hi ${name},`,
+      copy.hello(name),
       '',
-      'Confirm your email address to finish setting up your Aangan account:',
+      copy.verifyBody,
       link,
       '',
-      'This link expires in 24 hours. If you did not create an account, you can ignore this email.',
+      copy.verifyFoot,
       '',
-      'Aangan',
+      copy.brand,
     ].join('\n');
     const html = `
       <div style="font-family: Arial, Helvetica, sans-serif; line-height: 1.5; color: #1f2937;">
-        <p>Hi ${escapeHtml(name)},</p>
-        <p>Confirm your email address to finish setting up your Aangan account:</p>
-        <p><a href="${escapeHtml(link)}">Verify email</a></p>
-        <p>This link expires in 24 hours. If you did not create an account, you can ignore this email.</p>
-        <p>Aangan</p>
+        <p>${escapeHtml(copy.hello(name))}</p>
+        <p>${escapeHtml(copy.verifyBody)}</p>
+        <p><a href="${escapeHtml(link)}">${escapeHtml(copy.verifyLink)}</a></p>
+        <p>${escapeHtml(copy.verifyFoot)}</p>
+        <p>${escapeHtml(copy.brand)}</p>
       </div>
     `.trim();
     await this.deliver({ to, subject, text, html, label: 'email verification' });
@@ -230,28 +264,32 @@ export class MailService {
     name: string,
     startsAt: Date,
     partySize: number,
+    language?: string,
   ): Promise<void> {
+    const lang: Language = normalizeLanguage(language);
+    const copy = waitlistEmailCopy[lang];
     const when = formatNpt(startsAt);
     const link = `${this.frontendUrl}/`;
-    const subject = `A table just opened up: ${when}`;
+    const subject = copy.subject(when);
+    const body = copy.body(partySize, when);
     const text = [
-      `Hi ${name},`,
+      copy.hello(name),
       '',
-      `Good news. A table is now free for ${partySize} ${partySize === 1 ? 'guest' : 'guests'} around ${when} (Nepal time).`,
+      body,
       '',
-      `Book it now before someone else takes it: ${link}`,
+      `${copy.link}: ${link}`,
       '',
-      'This offer is held for 30 minutes. After that, the next guest on the waitlist is notified.',
+      copy.hold,
       '',
-      'Aangan',
+      copy.brand,
     ].join('\n');
     const html = `
       <div style="font-family: Arial, Helvetica, sans-serif; line-height: 1.5; color: #1f2937;">
-        <p>Hi ${escapeHtml(name)},</p>
-        <p>Good news. A table is now free for ${partySize} ${partySize === 1 ? 'guest' : 'guests'} around <strong>${escapeHtml(when)}</strong> (Nepal time).</p>
-        <p><a href="${escapeHtml(link)}">Book it now</a> before someone else takes it.</p>
-        <p>This offer is held for 30 minutes. After that, the next guest on the waitlist is notified.</p>
-        <p>Aangan</p>
+        <p>${escapeHtml(copy.hello(name))}</p>
+        <p>${escapeHtml(body)}</p>
+        <p><a href="${escapeHtml(link)}">${escapeHtml(copy.link)}</a> ${escapeHtml(copy.afterLink)}</p>
+        <p>${escapeHtml(copy.hold)}</p>
+        <p>${escapeHtml(copy.brand)}</p>
       </div>
     `.trim();
     await this.deliver({ to, subject, text, html, label: 'waitlist opening' });
@@ -261,26 +299,29 @@ export class MailService {
     to: string,
     name: string,
     token: string,
+    language?: string,
   ): Promise<void> {
+    const lang: Language = normalizeLanguage(language);
+    const copy = authEmailCopy[lang];
     const link = `${this.frontendUrl}/reset-password?token=${encodeURIComponent(token)}`;
-    const subject = 'Reset your Aangan password';
+    const subject = copy.resetSubject;
     const text = [
-      `Hi ${name},`,
+      copy.hello(name),
       '',
-      'Use the link below to choose a new password:',
+      copy.resetBody,
       link,
       '',
-      'This link expires in 30 minutes. If you did not request a password reset, you can ignore this email.',
+      copy.resetFoot,
       '',
-      'Aangan',
+      copy.brand,
     ].join('\n');
     const html = `
       <div style="font-family: Arial, Helvetica, sans-serif; line-height: 1.5; color: #1f2937;">
-        <p>Hi ${escapeHtml(name)},</p>
-        <p>Use the link below to choose a new password:</p>
-        <p><a href="${escapeHtml(link)}">Reset password</a></p>
-        <p>This link expires in 30 minutes. If you did not request a password reset, you can ignore this email.</p>
-        <p>Aangan</p>
+        <p>${escapeHtml(copy.hello(name))}</p>
+        <p>${escapeHtml(copy.resetBody)}</p>
+        <p><a href="${escapeHtml(link)}">${escapeHtml(copy.resetLink)}</a></p>
+        <p>${escapeHtml(copy.resetFoot)}</p>
+        <p>${escapeHtml(copy.brand)}</p>
       </div>
     `.trim();
     await this.deliver({ to, subject, text, html, label: 'password reset' });
@@ -292,6 +333,7 @@ export class MailService {
     text: string;
     html: string;
     label: string;
+    attachments?: MailAttachment[];
   }): Promise<void> {
     const info = await this.transporter.sendMail({
       from: this.from,
@@ -299,6 +341,16 @@ export class MailService {
       subject: mail.subject,
       text: mail.text,
       html: mail.html,
+      ...(mail.attachments
+        ? {
+            attachments: mail.attachments.map((attachment) => ({
+              filename: attachment.filename,
+              content: attachment.content,
+              contentType: attachment.contentType,
+              cid: attachment.cid,
+            })),
+          }
+        : {}),
     });
 
     if (this.transportName === 'json') {

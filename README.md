@@ -1,4 +1,4 @@
-# Aangan — Restaurant Table Booking API & Web App
+# Mr. Incognito — Restaurant Table Booking API & Web App
 
 A full-stack table booking system for restaurants. It supports multiple branches, online and staff bookings, deposits and payments, opening hours and holidays, notifications, waitlists, menu pre-orders, reviews, and an analytics dashboard.
 

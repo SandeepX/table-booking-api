@@ -80,7 +80,12 @@ export class AuthService {
       throw error;
     }
 
-    await this.sendVerificationEmail(user.id, user.email, user.name);
+    await this.sendVerificationEmail(
+      user.id,
+      user.email,
+      user.name,
+      user.preferredLanguage,
+    );
 
     const tokens = await this.tokens.issueTokens(user);
     return { user: toPublicUser(user), ...tokens };
@@ -226,7 +231,12 @@ export class AuthService {
         AuthTokenType.PASSWORD_RESET,
         PASSWORD_RESET_TTL_MS,
         (to, name, token) =>
-          this.notifications.enqueuePasswordReset(to, name, token),
+          this.notifications.enqueuePasswordReset(
+            to,
+            name,
+            token,
+            user.preferredLanguage,
+          ),
       );
     }
     return {
@@ -298,7 +308,12 @@ export class AuthService {
     const normalized = email.trim().toLowerCase();
     const user = await this.users.findByEmail(normalized);
     if (user && user.isActive && !user.emailVerifiedAt) {
-      await this.sendVerificationEmail(user.id, user.email, user.name);
+      await this.sendVerificationEmail(
+        user.id,
+        user.email,
+        user.name,
+        user.preferredLanguage,
+      );
     }
     return {
       message:
@@ -325,6 +340,7 @@ export class AuthService {
     userId: string,
     email: string,
     name: string,
+    language?: string,
   ): Promise<void> {
     await this.issueAuthToken(
       userId,
@@ -333,7 +349,12 @@ export class AuthService {
       AuthTokenType.EMAIL_VERIFICATION,
       EMAIL_VERIFICATION_TTL_MS,
       (to, recipientName, token) =>
-        this.notifications.enqueueEmailVerification(to, recipientName, token),
+        this.notifications.enqueueEmailVerification(
+          to,
+          recipientName,
+          token,
+          language,
+        ),
     );
   }
 

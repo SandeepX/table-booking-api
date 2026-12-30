@@ -78,7 +78,11 @@ export interface User {
   name: string;
   phone: string | null;
   role: Role;
+  branchId?: string | null;
   isActive: boolean;
+  preferredLanguage?: 'en' | 'ne';
+  noShowCount?: number;
+  repeatNoShow?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -154,7 +158,14 @@ export interface BookingReview {
 export interface Booking {
   id: string;
   customerId: string | null;
-  customer: { id: string; name: string; email: string; phone?: string | null } | null;
+  customer: {
+    id: string;
+    name: string;
+    email: string;
+    phone?: string | null;
+    noShowCount?: number;
+    preferredLanguage?: string;
+  } | null;
   source?: BookingSource;
   guestName?: string | null;
   guestPhone?: string | null;
@@ -169,6 +180,13 @@ export interface Booking {
   partySize: number;
   status: BookingStatus;
   depositAmountPaisa: number;
+  discountAmountPaisa?: number;
+  promoCode?: { id: string; code: string; discountPercent: number } | null;
+  specialEvent?: { id: string; name: string; startDate: string; endDate: string } | null;
+  checkInCode?: string | null;
+  language?: 'en' | 'ne';
+  depositForfeitedAt?: string | null;
+  noShowAt?: string | null;
   paymentDueAt: string | null;
   notes: string | null;
   checkedInAt?: string | null;
@@ -321,6 +339,66 @@ export interface DayViewResponse {
   timezone: string;
   window: DayWindow;
   tables: DayTableTimeline[];
+}
+
+export interface PromoCode {
+  id: string;
+  code: string;
+  description: string | null;
+  discountPercent: number;
+  maxUses: number | null;
+  usedCount: number;
+  validUntil: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SpecialEventMenuItem {
+  menuItem: {
+    id: string;
+    name: string;
+    description: string | null;
+    category: string;
+    pricePaisa: number;
+    isAvailable: boolean;
+  };
+}
+
+export interface SpecialEvent {
+  id: string;
+  branchId: string | null;
+  branch?: { id: string; name: string } | null;
+  name: string;
+  description: string | null;
+  startDate: string;
+  endDate: string;
+  depositPerSeatPaisa: number | null;
+  isActive: boolean;
+  menuItems: SpecialEventMenuItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuditLog {
+  id: string;
+  actor: { id: string; name: string; email: string; role: Role } | null;
+  action: 'BOOKING_CANCELLED' | 'BOOKING_RESCHEDULED' | 'REFUND_COMPLETED' | 'BOOKING_NO_SHOW';
+  entityType: string;
+  entityId: string;
+  bookingId: string | null;
+  branchId: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+  actorName?: string;
+  booking?: {
+    id: string;
+    status: BookingStatus;
+    startsAt: string;
+    endsAt: string;
+    partySize: number;
+    table: { id: string; name: string; branchId: string };
+  } | null;
 }
 
 export interface ApiErrorBody {

@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  IsIn,
   IsOptional,
   IsString,
   Matches,
@@ -32,4 +33,12 @@ export class UpdateProfileDto {
     message: 'phone must be 7-15 digits with an optional leading +',
   })
   phone?: string | null;
+
+  @ApiPropertyOptional({
+    enum: ['en', 'ne'],
+    description: 'Preferred language for customer pages and emails',
+  })
+  @IsOptional()
+  @IsIn(['en', 'ne'])
+  preferredLanguage?: 'en' | 'ne';
 }

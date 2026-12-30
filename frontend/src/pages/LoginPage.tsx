@@ -79,7 +79,7 @@ export function LoginPage() {
 
         <div className="auth-card card">
           <span className="eyebrow">Sign in</span>
-          <h2 className="auth-title">Welcome back to Aangan</h2>
+          <h2 className="auth-title">Welcome back to Mr. Incognito</h2>
           <p className="muted auth-sub">Use the email and password you registered with.</p>
 
           {notice && (
@@ -145,7 +145,7 @@ export function LoginPage() {
           )}
 
           <p className="auth-switch">
-            New to Aangan?{' '}
+            New to Mr. Incognito?{' '}
             <Link to="/register" state={{ from: state.from }}>
               Create an account
             </Link>

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -7,6 +8,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { nptWallClock } from '../../common/utils/npt-time';
+import { AuditService } from '../audit/audit.service';
+import { PromotionsService } from '../promotions/promotions.service';
+import { RealtimeService } from '../realtime/realtime.service';
+import { NoShowService } from './no-show.service';
+import { CheckInByCodeDto } from './dto/check-in-code.dto';
 import type { AuthenticatedUser } from '../../common/interfaces/request-context.interface';
 import {
   buildPaginatedResult,
@@ -42,6 +49,18 @@ import { DayViewResponseDto, DayWindowDto } from './dto/day-view.dto';
 
 const MIN_BOOKING_MINUTES = 30;
 
+function generateCheckInCode(): string {
+  return `AG-${randomBytes(6).toString('hex').toUpperCase()}`;
+}
+
+export function normalizeCheckInCode(raw: string): string {
+  const trimmed = raw.trim();
+  const withoutPrefix = trimmed.toUpperCase().startsWith('AANGAN:')
+    ? trimmed.slice('AANGAN:'.length)
+    : trimmed;
+  return withoutPrefix.trim().toUpperCase();
+}
+
 @Injectable()
 export class BookingsService {
   private readonly logger = new Logger(BookingsService.name);
@@ -60,6 +79,10 @@ export class BookingsService {
     private readonly notifications: NotificationsService,
     private readonly waitlist: WaitlistService,
     private readonly users: UsersRepository,
+    private readonly audit: AuditService,
+    private readonly realtime: RealtimeService,
+    private readonly promotions: PromotionsService,
+    private readonly noShows: NoShowService,
     config: ConfigService,
   ) {
     this.depositPerSeatPaisa = config.get<number>(
@@ -106,11 +129,19 @@ export class BookingsService {
       branchId,
     );
 
-    const depositAmountPaisa = dto.partySize * this.depositPerSeatPaisa;
+    const quote = await this.promotions.quoteForBooking({
+      branchId,
+      startsAt,
+      partySize: dto.partySize,
+      promoCode: dto.promoCode,
+      now,
+    });
+    const depositAmountPaisa = quote.depositAmountPaisa;
     const paymentDueAt = new Date(now.getTime() + this.holdMinutes * 60_000);
 
+    let booking: BookingWithRelations;
     try {
-      return await this.bookings.createBooking({
+      booking = await this.bookings.createBooking({
         customerId: actor.id,
         source: BookingSource.ONLINE,
         guestName: null,
@@ -125,6 +156,11 @@ export class BookingsService {
         depositAmountPaisa,
         paymentDueAt,
         notes: dto.notes ?? null,
+        checkInCode: generateCheckInCode(),
+        language: dto.language ?? 'en',
+        promoCodeId: quote.promo?.id ?? null,
+        discountAmountPaisa: quote.discountAmountPaisa,
+        specialEventId: quote.event?.id ?? null,
         now,
       });
     } catch (error) {
@@ -136,6 +172,14 @@ export class BookingsService {
       }
       throw error;
     }
+    this.realtime.publish({
+      type: 'booking.created',
+      branchId,
+      date: nptWallClock(booking.startsAt).date,
+      bookingId: booking.id,
+      tableId: booking.tableId,
+    });
+    return booking;
   }
 
   /**
@@ -194,6 +238,11 @@ export class BookingsService {
         depositAmountPaisa: 0,
         paymentDueAt: null,
         notes: dto.notes ?? null,
+        checkInCode: generateCheckInCode(),
+        language: dto.language ?? 'en',
+        promoCodeId: null,
+        discountAmountPaisa: 0,
+        specialEventId: null,
         now,
       });
     } catch (error) {
@@ -206,6 +255,13 @@ export class BookingsService {
       throw error;
     }
 
+    this.realtime.publish({
+      type: 'booking.created',
+      branchId,
+      date: nptWallClock(booking.startsAt).date,
+      bookingId: booking.id,
+      tableId: booking.tableId,
+    });
     await this.safeEnqueue(async () => {
       await this.notifications.enqueueBookingConfirmation(booking.id);
       await this.notifications.enqueueBookingReminder(
@@ -361,6 +417,37 @@ export class BookingsService {
         await this.notifications.enqueueBookingReminder(id, updated!.startsAt);
       });
     }
+    await this.audit.record({
+      actorId: actor.id,
+      action: 'BOOKING_RESCHEDULED',
+      entityType: 'BOOKING',
+      entityId: id,
+      bookingId: id,
+      branchId: updated.table.branchId,
+      metadata: {
+        previous: {
+          startsAt: booking.startsAt.toISOString(),
+          endsAt: booking.endsAt.toISOString(),
+          partySize: booking.partySize,
+          tableId: booking.tableId,
+          tableName: booking.table.name,
+        },
+        next: {
+          startsAt: updated.startsAt.toISOString(),
+          endsAt: updated.endsAt.toISOString(),
+          partySize: updated.partySize,
+          tableId: updated.tableId,
+          tableName: updated.table.name,
+        },
+      },
+    });
+    this.realtime.publish({
+      type: 'booking.updated',
+      branchId: updated.table.branchId,
+      date: nptWallClock(updated.startsAt).date,
+      bookingId: id,
+      tableId: updated.tableId,
+    });
     return updated;
   }
 
@@ -551,6 +638,35 @@ export class BookingsService {
         );
       }
     }
+    await this.audit.record({
+      actorId: actor.id,
+      action: 'BOOKING_CANCELLED',
+      entityType: 'BOOKING',
+      entityId: id,
+      bookingId: id,
+      branchId: cancelled.table.branchId,
+      metadata: {
+        previousStatus: booking.status,
+        startsAt: booking.startsAt.toISOString(),
+        endsAt: booking.endsAt.toISOString(),
+        partySize: booking.partySize,
+        tableId: booking.tableId,
+        tableName: booking.table.name,
+        reason: dto?.reason ?? null,
+        refundStatuses: cancelled.payments.map((payment) => ({
+          paymentId: payment.id,
+          refundStatus: payment.refundStatus,
+          refundAmountPaisa: payment.refundAmountPaisa,
+        })),
+      },
+    });
+    this.realtime.publish({
+      type: 'booking.cancelled',
+      branchId: cancelled.table.branchId,
+      date: nptWallClock(cancelled.startsAt).date,
+      bookingId: id,
+      tableId: cancelled.tableId,
+    });
     return cancelled;
   }
 
@@ -584,12 +700,22 @@ export class BookingsService {
       );
     }
 
-    const updated = await this.bookings.updateStatus(
-      id,
-      dto.status as BookingStatus,
-      dto.status === 'COMPLETED' ? now : null,
-      now,
-    );
+    let updated: BookingWithRelations | null;
+    if (dto.status === 'NO_SHOW') {
+      updated = await this.noShows.markNoShow(id, {
+        now,
+        actorId: actor.id,
+        requireUnchecked: false,
+        auto: false,
+      });
+    } else {
+      updated = await this.bookings.updateStatus(
+        id,
+        BookingStatus.COMPLETED,
+        now,
+        now,
+      );
+    }
     if (!updated) {
       // Lost a race with a cancellation or a different status transition.
       const latest = await this.bookings.findByIdWithRelations(id);
@@ -602,6 +728,13 @@ export class BookingsService {
     await this.safeEnqueue(() =>
       this.notifications.cancelBookingReminder(id),
     );
+    this.realtime.publish({
+      type: 'booking.updated',
+      branchId: updated.table.branchId,
+      date: nptWallClock(updated.startsAt).date,
+      bookingId: id,
+      tableId: updated.tableId,
+    });
     return updated;
   }
 
@@ -631,6 +764,58 @@ export class BookingsService {
         { errorCode: 'INVALID_STATUS_TRANSITION' },
       );
     }
+    this.realtime.publish({
+      type: 'booking.updated',
+      branchId: updated.table.branchId,
+      date: nptWallClock(updated.startsAt).date,
+      bookingId: id,
+      tableId: updated.tableId,
+    });
+    return updated;
+  }
+
+  /** Staff/admin QR check-in: looks up the code from the confirmation email and checks the guest in. */
+  async checkInByCode(
+    dto: CheckInByCodeDto,
+    actor: AuthenticatedUser,
+  ): Promise<BookingWithRelations> {
+    const code = normalizeCheckInCode(dto.code);
+    if (!code) {
+      throw new BadRequestException('Check-in code is required', {
+        errorCode: 'INVALID_CHECKIN_CODE',
+      });
+    }
+    const booking = await this.bookings.findByCheckInCode(code);
+    if (!booking) {
+      throw new NotFoundException('No booking matches this check-in code', {
+        errorCode: 'CHECKIN_CODE_NOT_FOUND',
+      });
+    }
+    this.assertBookingAccess(booking, actor);
+    if (booking.status !== BookingStatus.CONFIRMED) {
+      throw new ConflictException(
+        `Cannot check in a booking in status ${booking.status}`,
+        { errorCode: 'INVALID_STATUS_TRANSITION' },
+      );
+    }
+    if (booking.checkedInAt) return booking;
+    const updated = await this.bookings.markArrival(
+      booking.id,
+      'CHECK_IN',
+      new Date(),
+    );
+    if (!updated) {
+      throw new ConflictException('Booking could not be checked in', {
+        errorCode: 'INVALID_STATUS_TRANSITION',
+      });
+    }
+    this.realtime.publish({
+      type: 'booking.updated',
+      branchId: updated.table.branchId,
+      date: nptWallClock(updated.startsAt).date,
+      bookingId: updated.id,
+      tableId: updated.tableId,
+    });
     return updated;
   }
 

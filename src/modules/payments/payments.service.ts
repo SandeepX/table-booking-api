@@ -15,6 +15,8 @@ import {
 } from '../../generated/prisma/client';
 import { BookingsRepository } from '../bookings/bookings.repository';
 import { NotificationsService } from '../notifications/notifications.service';
+import { RealtimeService } from '../realtime/realtime.service';
+import { nptWallClock } from '../../common/utils/npt-time';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { PaymentNextActionDto } from './dto/payment-response.dto';
 import {
@@ -80,6 +82,7 @@ export class PaymentsService {
     private readonly bookings: BookingsRepository,
     private readonly gateway: PaymentGatewayClient,
     private readonly notifications: NotificationsService,
+    private readonly realtime: RealtimeService,
     config: ConfigService,
   ) {
     this.apiPublicUrl = config
@@ -380,6 +383,13 @@ export class PaymentsService {
     });
 
     if (result.kind === 'completed') {
+      this.realtime.publish({
+        type: 'booking.updated',
+        branchId: payment.booking.table.branchId,
+        date: nptWallClock(payment.booking.startsAt).date,
+        bookingId: payment.bookingId,
+        tableId: payment.booking.table.id,
+      });
       try {
         await this.notifications.enqueueBookingConfirmation(
           payment.bookingId,
