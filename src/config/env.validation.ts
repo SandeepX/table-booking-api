@@ -87,6 +87,17 @@ export const envSchema = z.object({
   SENT_API_KEY: optionalString,
   SENT_PROJECT_ID: optionalString,
 
+  // S3-compatible image storage (MinIO in development). S3_ENDPOINT is used
+  // by the API inside the Docker network; S3_PUBLIC_URL is the browser-facing
+  // base URL for public image links.
+  S3_ENDPOINT: z.url().default('http://localhost:9000'),
+  S3_PUBLIC_URL: z.url().default('http://localhost:9000'),
+  S3_REGION: z.string().min(1).default('us-east-1'),
+  S3_ACCESS_KEY: z.string().min(1, 'S3_ACCESS_KEY is required'),
+  S3_SECRET_KEY: z.string().min(1, 'S3_SECRET_KEY is required'),
+  S3_BUCKET: z.string().min(1).default('menu-images'),
+  S3_FORCE_PATH_STYLE: booleanString.default(true),
+
   THROTTLE_TTL_MS: z.coerce.number().int().min(1000).default(60000),
   THROTTLE_LIMIT: z.coerce.number().int().min(1).default(100),
 });

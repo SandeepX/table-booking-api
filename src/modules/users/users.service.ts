@@ -18,11 +18,15 @@ import { AdminUpdateUserDto } from './dto/admin-update-user.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
+import { ImageStorageService, ImageUploadFile } from '../../infra/storage/image-storage.service';
 import { PublicUser, UsersRepository } from './users.repository';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly users: UsersRepository) {}
+  constructor(
+    private readonly users: UsersRepository,
+    private readonly images: ImageStorageService,
+  ) {}
 
   async getMe(userId: string): Promise<PublicUser> {
     const user = await this.users.findPublicById(userId);
@@ -37,6 +41,52 @@ export class UsersService {
       });
     }
     return user;
+  }
+
+  async uploadImage(
+    userId: string,
+    file: ImageUploadFile | undefined,
+    replace: boolean,
+  ): Promise<PublicUser> {
+    await this.getMe(userId);
+    const existing = await this.users.findById(userId);
+    if (!existing) {
+      throw new UnauthorizedException('User no longer exists', {
+        errorCode: 'USER_NOT_FOUND',
+      });
+    }
+    if (!replace && existing.imageKey) {
+      throw new ConflictException('Profile already has an image', {
+        errorCode: 'IMAGE_ALREADY_EXISTS',
+      });
+    }
+    const newKey = await this.images.store('users', file);
+    let updated: PublicUser;
+    try {
+      updated = await this.users.updateImageKey(userId, newKey);
+    } catch (error) {
+      await this.images.remove(newKey);
+      throw error;
+    }
+    if (existing.imageKey) await this.images.remove(existing.imageKey);
+    return updated;
+  }
+
+  async deleteImage(userId: string): Promise<void> {
+    await this.getMe(userId);
+    const existing = await this.users.findById(userId);
+    if (!existing) {
+      throw new UnauthorizedException('User no longer exists', {
+        errorCode: 'USER_NOT_FOUND',
+      });
+    }
+    if (!existing.imageKey) {
+      throw new NotFoundException('Profile has no image', {
+        errorCode: 'IMAGE_NOT_FOUND',
+      });
+    }
+    await this.users.updateImageKey(userId, null);
+    await this.images.remove(existing.imageKey);
   }
 
   async updateMe(userId: string, dto: UpdateProfileDto): Promise<PublicUser> {

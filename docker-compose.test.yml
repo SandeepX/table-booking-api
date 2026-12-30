@@ -30,6 +30,40 @@ services:
   mailpit-test:
     image: axllent/mailpit:latest
 
+  minio-test:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: test-minio-access-key
+      MINIO_ROOT_PASSWORD: test-minio-secret-key
+    volumes:
+      - miniotestdata:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  minio-init-test:
+    image: pgsty/mc:RELEASE.2026-12-26T00-00-00Z
+    depends_on:
+      minio-test:
+        condition: service_healthy
+    environment:
+      S3_ACCESS_KEY: test-minio-access-key
+      S3_SECRET_KEY: test-minio-secret-key
+      S3_BUCKET: menu-images-test
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        mc alias set local http://minio-test:9000 "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY"
+        mc mb --ignore-existing "local/$$S3_BUCKET"
+        cat > /tmp/public-read.json <<EOF
+        {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::$${S3_BUCKET}/*"]}]}
+        EOF
+        mc anonymous set-json /tmp/public-read.json "local/$$S3_BUCKET"
+
   e2e:
     build:
       context: .
@@ -71,6 +105,13 @@ services:
       MAIL_FROM: "Table Booking <no-reply@tablebooking.test>"
       THROTTLE_TTL_MS: 60000
       THROTTLE_LIMIT: 1000
+      S3_ENDPOINT: http://minio-test:9000
+      S3_PUBLIC_URL: http://localhost:9000
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY: test-minio-access-key
+      S3_SECRET_KEY: test-minio-secret-key
+      S3_BUCKET: menu-images-test
+      S3_FORCE_PATH_STYLE: "true"
     command:
       [
         "sh",
@@ -84,6 +125,9 @@ services:
         condition: service_healthy
       mailpit-test:
         condition: service_started
+      minio-init-test:
+        condition: service_completed_successfully
 
 volumes:
   pgtestdata:
+  miniotestdata:

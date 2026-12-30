@@ -190,16 +190,25 @@ export async function apiRequest<T>(
   const { method = 'GET', body, query, skipAuthRefresh, signal } = options;
   const url = buildUrl(path, query);
 
+  const isFormData = body instanceof FormData;
+
   const execute = async (): Promise<Response> => {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (body !== undefined && !isFormData) {
+      headers['Content-Type'] = 'application/json';
+    }
     if (currentSession?.accessToken) {
       headers.Authorization = `Bearer ${currentSession.accessToken}`;
     }
     return fetch(url, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body:
+        body === undefined
+          ? undefined
+          : isFormData
+            ? (body as FormData)
+            : JSON.stringify(body),
       signal,
     });
   };
@@ -242,6 +251,12 @@ export const api = {
   },
   put<T>(path: string, body?: unknown, options?: Omit<RequestOptions, 'method' | 'body'>) {
     return apiRequest<T>(path, { ...options, method: 'PUT', body });
+  },
+  postForm<T>(path: string, form: FormData, options?: Omit<RequestOptions, 'method' | 'body'>) {
+    return apiRequest<T>(path, { ...options, method: 'POST', body: form });
+  },
+  putForm<T>(path: string, form: FormData, options?: Omit<RequestOptions, 'method' | 'body'>) {
+    return apiRequest<T>(path, { ...options, method: 'PUT', body: form });
   },
   delete<T>(path: string, options?: Omit<RequestOptions, 'method' | 'body'>) {
     return apiRequest<T>(path, { ...options, method: 'DELETE' });

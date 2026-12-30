@@ -6,6 +6,8 @@ const validEnv = {
   GOOGLE_CLIENT_ID: 'test-google-client-id',
   ESEWA_SECRET_KEY: 'esewa-test-secret',
   KHALTI_SECRET_KEY: 'khalti-test-secret',
+  S3_ACCESS_KEY: 'test-access-key',
+  S3_SECRET_KEY: 'test-secret-key',
 };
 
 describe('envSchema', () => {

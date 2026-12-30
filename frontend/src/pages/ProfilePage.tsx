@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, errorMessage } from '../api/client';
 import type { User } from '../api/types';
@@ -23,6 +23,22 @@ export function ProfilePage() {
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
 
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [imageBusy, setImageBusy] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [imageNotice, setImageNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!imageFile) {
+      setImagePreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(imageFile);
+    setImagePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile]);
+
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -30,6 +46,65 @@ export function ProfilePage() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   if (!user) return null;
+
+  const handleImageSelect = (event: ChangeEvent<HTMLInputElement>) => {
+    setImageError(null);
+    setImageNotice(null);
+    const file = event.target.files?.[0] ?? null;
+    if (!file) {
+      setImageFile(null);
+      return;
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setImageError('Choose a JPEG, PNG or WebP image.');
+      event.target.value = '';
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setImageError('Image must be 2 MB or smaller.');
+      event.target.value = '';
+      return;
+    }
+    setImageFile(file);
+  };
+
+  const handleImageUpload = async () => {
+    if (!imageFile) return;
+    setImageBusy(true);
+    setImageError(null);
+    setImageNotice(null);
+    try {
+      const form = new FormData();
+      form.append('image', imageFile);
+      const updated = user.imageUrl
+        ? await api.putForm<User>('/users/me/image', form)
+        : await api.postForm<User>('/users/me/image', form);
+      updateUserLocal(updated);
+      setImageFile(null);
+      setImageNotice('Profile photo updated.');
+    } catch (err) {
+      setImageError(errorMessage(err));
+    } finally {
+      setImageBusy(false);
+    }
+  };
+
+  const handleImageRemove = async () => {
+    setImageBusy(true);
+    setImageError(null);
+    setImageNotice(null);
+    try {
+      await api.delete('/users/me/image');
+      const updated = await api.get<User>('/users/me');
+      updateUserLocal(updated);
+      setImageFile(null);
+      setImageNotice('Profile photo removed.');
+    } catch (err) {
+      setImageError(errorMessage(err));
+    } finally {
+      setImageBusy(false);
+    }
+  };
 
   const handleProfileSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -114,7 +189,11 @@ export function ProfilePage() {
       <div className="profile-grid">
         <aside className="card profile-card">
           <span className="avatar avatar--lg" aria-hidden="true">
-            {initials(user.name) || '?'}
+            {(imagePreview ?? user.imageUrl) ? (
+              <img src={imagePreview ?? user.imageUrl ?? undefined} alt="" />
+            ) : (
+              initials(user.name) || '?'
+            )}
           </span>
           <h2 className="profile-name">{user.name}</h2>
           <p className="profile-email">{user.email}</p>
@@ -126,6 +205,46 @@ export function ProfilePage() {
             {user.repeatNoShow && (
               <Badge tone="amber">{t('Repeat no-show')}</Badge>
             )}
+          </div>
+          {imageError && <Alert variant="error">{imageError}</Alert>}
+          {imageNotice && (
+            <Alert variant="success" onClose={() => setImageNotice(null)}>
+              {imageNotice}
+            </Alert>
+          )}
+          <div className="image-upload-actions" style={{ width: '100%' }}>
+            <label className="btn btn--ghost btn--sm" htmlFor="profile-image-input">
+              {imageFile ? 'Choose another photo' : user.imageUrl ? 'Change photo' : 'Add photo'}
+            </label>
+            <input
+              id="profile-image-input"
+              type="file"
+              hidden
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleImageSelect}
+              disabled={imageBusy}
+            />
+            {imageFile && (
+              <button
+                type="button"
+                className="btn btn--primary btn--sm"
+                onClick={() => void handleImageUpload()}
+                disabled={imageBusy}
+              >
+                {imageBusy ? 'Uploading…' : 'Upload photo'}
+              </button>
+            )}
+            {user.imageUrl && !imageFile && (
+              <button
+                type="button"
+                className="btn btn--danger-ghost btn--sm"
+                onClick={() => void handleImageRemove()}
+                disabled={imageBusy}
+              >
+                {imageBusy ? 'Removing…' : 'Remove photo'}
+              </button>
+            )}
+            <span className="image-upload-hint">JPEG, PNG or WebP up to 2 MB.</span>
           </div>
           <dl className="profile-meta">
             <div>

@@ -14,6 +14,7 @@ import { envSchema } from './config/env.validation';
 import { HealthModule } from './infra/health/health.module';
 import { PrismaModule } from './infra/prisma/prisma.module';
 import { RedisModule } from './infra/redis/redis.module';
+import { StorageModule } from './infra/storage/storage.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -48,6 +49,7 @@ import { WaitlistModule } from './modules/waitlist/waitlist.module';
     }),
     PrismaModule,
     RedisModule,
+    StorageModule,
     HealthModule,
     UsersModule,
     BranchesModule,

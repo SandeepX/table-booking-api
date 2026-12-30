@@ -49,6 +49,8 @@ export interface MenuItem {
   pricePaisa: number;
   isAvailable: boolean;
   isActive: boolean;
+  imageKey: string | null;
+  imageUrl: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -81,6 +83,8 @@ export interface User {
   branchId?: string | null;
   isActive: boolean;
   preferredLanguage?: 'en' | 'ne';
+  imageKey?: string | null;
+  imageUrl?: string | null;
   noShowCount?: number;
   repeatNoShow?: boolean;
   createdAt: string;

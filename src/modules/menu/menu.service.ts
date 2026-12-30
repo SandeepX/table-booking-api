@@ -11,6 +11,10 @@ import {
   MenuItem,
   Role,
 } from '../../generated/prisma/client';
+import {
+  ImageStorageService,
+  ImageUploadFile,
+} from '../../infra/storage/image-storage.service';
 import { BookingWithRelations } from '../bookings/bookings.repository';
 import { BranchesService } from '../branches/branches.service';
 import {
@@ -19,19 +23,24 @@ import {
   PreOrderItemsDto,
   UpdateMenuItemDto,
 } from './dto/menu.dto';
-import { MenuRepository } from './menu.repository';
+import { MenuItemWithImage, MenuRepository } from './menu.repository';
 
 @Injectable()
 export class MenuService {
   constructor(
     private readonly menu: MenuRepository,
     private readonly branches: BranchesService,
+    private readonly images: ImageStorageService,
   ) {}
+
+  private toResponse(item: MenuItem): MenuItemWithImage {
+    return { ...item, imageUrl: this.images.publicUrl(item.imageKey) };
+  }
 
   async list(
     query: ListMenuQueryDto,
     actor: AuthenticatedUser | null,
-  ): Promise<MenuItem[]> {
+  ): Promise<MenuItemWithImage[]> {
     let branchId: string;
     let includeInactive = query.includeInactive;
     if (actor?.role === Role.STAFF) {
@@ -45,25 +54,27 @@ export class MenuService {
       // Inactive items are only for admins (and staff, handled above).
       if (actor?.role !== Role.ADMIN) includeInactive = false;
     }
-    return this.menu.list({
+    const items = await this.menu.list({
       branchId,
       category: query.category,
       includeInactive,
     });
+    return items.map((item) => this.toResponse(item));
   }
 
-  async create(dto: CreateMenuItemDto): Promise<MenuItem> {
+  async create(dto: CreateMenuItemDto): Promise<MenuItemWithImage> {
     const branchId = await this.branches.resolveBranchId(dto.branchId);
-    return this.menu.create({
+    const item = await this.menu.create({
       branchId,
       name: dto.name.trim(),
       description: dto.description?.trim() || null,
       category: dto.category?.trim() || 'Main',
       pricePaisa: dto.pricePaisa,
     });
+    return this.toResponse(item);
   }
 
-  async update(id: string, dto: UpdateMenuItemDto): Promise<MenuItem> {
+  async update(id: string, dto: UpdateMenuItemDto): Promise<MenuItemWithImage> {
     const existing = await this.menu.findById(id);
     if (!existing) {
       throw new NotFoundException('Menu item not found', {
@@ -82,7 +93,7 @@ export class MenuService {
         errorCode: 'NO_UPDATE_FIELDS',
       });
     }
-    return this.menu.update(id, {
+    const updated = await this.menu.update(id, {
       ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
       ...(dto.description !== undefined
         ? { description: dto.description?.trim() || null }
@@ -96,6 +107,7 @@ export class MenuService {
         : {}),
       ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
     });
+    return this.toResponse(updated);
   }
 
   async deactivate(id: string): Promise<void> {
@@ -105,8 +117,60 @@ export class MenuService {
         errorCode: 'MENU_ITEM_NOT_FOUND',
       });
     }
-    if (!existing.isActive) return;
-    await this.menu.update(id, { isActive: false });
+    if (!existing.isActive && !existing.imageKey) return;
+    await this.menu.update(id, {
+      ...(existing.isActive ? { isActive: false } : {}),
+      ...(existing.imageKey ? { imageKey: null } : {}),
+    });
+    await this.images.remove(existing.imageKey);
+  }
+
+  /**
+   * Uploads an image for a menu item. When `replace` is false an existing
+   * image is a conflict; when true the old object is removed afterwards.
+   */
+  async uploadImage(
+    id: string,
+    file: ImageUploadFile | undefined,
+    replace: boolean,
+  ): Promise<MenuItemWithImage> {
+    const existing = await this.menu.findById(id);
+    if (!existing) {
+      throw new NotFoundException('Menu item not found', {
+        errorCode: 'MENU_ITEM_NOT_FOUND',
+      });
+    }
+    if (!replace && existing.imageKey) {
+      throw new ConflictException('Menu item already has an image', {
+        errorCode: 'IMAGE_ALREADY_EXISTS',
+      });
+    }
+    const newKey = await this.images.store('menu-items', file);
+    let updated: MenuItem;
+    try {
+      updated = await this.menu.update(id, { imageKey: newKey });
+    } catch (error) {
+      await this.images.remove(newKey);
+      throw error;
+    }
+    if (existing.imageKey) await this.images.remove(existing.imageKey);
+    return this.toResponse(updated);
+  }
+
+  async deleteImage(id: string): Promise<void> {
+    const existing = await this.menu.findById(id);
+    if (!existing) {
+      throw new NotFoundException('Menu item not found', {
+        errorCode: 'MENU_ITEM_NOT_FOUND',
+      });
+    }
+    if (!existing.imageKey) {
+      throw new NotFoundException('Menu item has no image', {
+        errorCode: 'IMAGE_NOT_FOUND',
+      });
+    }
+    await this.menu.update(id, { imageKey: null });
+    await this.images.remove(existing.imageKey);
   }
 
   /**

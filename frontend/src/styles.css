@@ -2045,6 +2045,61 @@ svg {
   height: 72px;
   font-size: 1.5rem;
   font-family: var(--font-display);
+  overflow: hidden;
+}
+
+.avatar img,
+.account-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.menu-image {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.menu-image--placeholder {
+  color: var(--muted);
+  font-size: 0.62rem;
+  text-align: center;
+  padding: 2px;
+}
+
+.menu-image--lg {
+  width: 112px;
+  height: 112px;
+  border-radius: 14px;
+}
+
+.image-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.image-upload-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.image-upload-hint {
+  color: var(--muted);
+  font-size: 0.78rem;
 }
 
 .you-tag {

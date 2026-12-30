@@ -1,8 +1,15 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react';
 import { api, errorMessage } from '../api/client';
 import type { Branch, MenuItem } from '../api/types';
 import { Alert } from '../components/Alert';
 import { PencilIcon, PlusIcon, RefreshIcon } from '../components/icons';
+import { MenuItemImage } from '../components/MenuItemImage';
 import { Modal } from '../components/Modal';
 import { Badge } from '../components/StatusBadge';
 import { formatNprShort } from '../utils/format';
@@ -29,8 +36,69 @@ function MenuItemFormModal({
   const [description, setDescription] = useState(editing?.description ?? '');
   const [isAvailable, setIsAvailable] = useState(editing?.isAvailable ?? true);
   const [isActive, setIsActive] = useState(editing?.isActive ?? true);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const existingImageUrl = editing?.imageUrl ?? null;
+  const [removeImageBusy, setRemoveImageBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!imageFile) {
+      setImagePreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(imageFile);
+    setImagePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile]);
+
+  const handleImageSelect = (event: ChangeEvent<HTMLInputElement>) => {
+    setError(null);
+    const file = event.target.files?.[0] ?? null;
+    if (!file) {
+      setImageFile(null);
+      return;
+    }
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    const allowedExt = /\.(jpe?g|png|webp)$/i.test(file.name);
+    if (!allowedTypes.includes(file.type) && !(file.type === '' && allowedExt)) {
+      setError('Choose a JPEG, PNG or WebP image.');
+      event.target.value = '';
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setError('Image must be 2 MB or smaller.');
+      event.target.value = '';
+      return;
+    }
+    setImageFile(file);
+  };
+
+  const uploadImage = async (id: string, replace: boolean) => {
+    if (!imageFile) return;
+    const form = new FormData();
+    form.append('image', imageFile);
+    if (replace) {
+      await api.putForm<MenuItem>(`/menu/${id}/image`, form);
+    } else {
+      await api.postForm<MenuItem>(`/menu/${id}/image`, form);
+    }
+  };
+
+  const handleRemoveImage = async () => {
+    if (!editing) return;
+    setError(null);
+    setRemoveImageBusy(true);
+    try {
+      await api.delete(`/menu/${editing.id}/image`);
+      onSaved(`Image removed for ${editing.name}.`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setRemoveImageBusy(false);
+    }
+  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -56,15 +124,17 @@ function MenuItemFormModal({
           isAvailable,
           isActive,
         });
+        if (imageFile) await uploadImage(editing.id, Boolean(existingImageUrl));
         onSaved(`Menu item ${name.trim()} updated.`);
       } else {
-        await api.post<MenuItem>('/menu', {
+        const created = await api.post<MenuItem>('/menu', {
           branchId,
           name: name.trim(),
           category: category.trim() || 'Main',
           pricePaisa,
           description: description.trim() || undefined,
         });
+        if (imageFile) await uploadImage(created.id, false);
         onSaved(`Menu item ${name.trim()} added.`);
       }
     } catch (err) {
@@ -141,6 +211,44 @@ function MenuItemFormModal({
             onChange={(event) => setDescription(event.target.value)}
           />
         </label>
+        <div className="field">
+          <span className="field-label">
+            Image <span className="field-optional">JPEG, PNG or WebP up to 2 MB</span>
+          </span>
+          <div className="image-upload-row">
+            <MenuItemImage
+              src={imagePreview ?? existingImageUrl}
+              alt={name || 'Menu item'}
+              className="menu-image--lg"
+            />
+            <div className="image-upload-actions">
+              <input
+                id="menu-image-input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleImageSelect}
+                disabled={busy || removeImageBusy}
+              />
+              <span className="image-upload-hint">
+                {imageFile
+                  ? `Preview: ${imageFile.name}`
+                  : existingImageUrl
+                    ? 'Choosing a new file replaces the current image.'
+                    : 'No image yet. A placeholder is shown on the menu.'}
+              </span>
+              {editing && existingImageUrl && !imageFile && (
+                <button
+                  type="button"
+                  className="btn btn--danger-ghost btn--sm"
+                  onClick={() => void handleRemoveImage()}
+                  disabled={busy || removeImageBusy}
+                >
+                  {removeImageBusy ? 'Removing…' : 'Remove image'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
         {editing && (
           <>
             <label className="checkbox-row">
@@ -274,6 +382,7 @@ export function MenuAdminPage() {
         <table className="data-table">
           <thead>
             <tr>
+              <th>Image</th>
               <th>Item</th>
               <th>Category</th>
               <th>Price</th>
@@ -284,6 +393,9 @@ export function MenuAdminPage() {
           <tbody>
             {items.map((item) => (
               <tr key={item.id} className={!item.isActive ? 'row-muted' : undefined}>
+                <td>
+                  <MenuItemImage src={item.imageUrl} alt={item.name} />
+                </td>
                 <td>
                   <span className="cell-strong">{item.name}</span>
                   {item.description && <span className="cell-sub">{item.description}</span>}

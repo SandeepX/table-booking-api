@@ -10,6 +10,9 @@ import {
   Prisma,
 } from '../../generated/prisma/client';
 
+export type MenuItemWithImage = MenuItem & { imageUrl: string | null };
+
+
 export interface CreateMenuItemData {
   branchId: string;
   name: string;
@@ -25,6 +28,7 @@ export interface UpdateMenuItemData {
   pricePaisa?: number;
   isAvailable?: boolean;
   isActive?: boolean;
+  imageKey?: string | null;
 }
 
 export interface ReplaceBookingItemInput {
@@ -82,6 +86,7 @@ export class MenuRepository {
           ? { isAvailable: data.isAvailable }
           : {}),
         ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
+        ...(data.imageKey !== undefined ? { imageKey: data.imageKey } : {}),
       } as Prisma.MenuItemUpdateInput,
     });
   }

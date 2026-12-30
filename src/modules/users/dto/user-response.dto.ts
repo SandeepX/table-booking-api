@@ -27,6 +27,12 @@ export class UserResponseDto {
   @ApiProperty({ enum: ['en', 'ne'], example: 'en' })
   preferredLanguage!: string;
 
+  @ApiProperty({ nullable: true, description: 'Object-storage key of the profile image' })
+  imageKey!: string | null;
+
+  @ApiProperty({ nullable: true, description: 'Public URL of the profile image' })
+  imageUrl!: string | null;
+
   @ApiProperty({ example: 0 })
   noShowCount!: number;
 

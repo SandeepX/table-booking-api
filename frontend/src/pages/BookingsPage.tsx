@@ -12,6 +12,7 @@ import {
   RefreshIcon,
   UsersIcon,
 } from '../components/icons';
+import { MenuItemImage } from '../components/MenuItemImage';
 import { Modal } from '../components/Modal';
 import { Pagination } from '../components/Pagination';
 import { PayBookingModal } from '../components/PayBookingModal';
@@ -128,6 +129,7 @@ function PreOrderModal({
         <div className="stack">
           {items.map((item) => (
             <div key={item.id} className="preorder-row">
+              <MenuItemImage src={item.imageUrl} alt={item.name} />
               <div>
                 <strong>{item.name}</strong>
                 <div className="cell-sub">

@@ -11,11 +11,16 @@ import {
   Post,
   Put,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiBody,
   ApiConflictResponse,
+  ApiConsumes,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNoContentResponse,
@@ -24,6 +29,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { memoryStorage } from 'multer';
 import {
   CurrentUser,
   OptionalCurrentUser,
@@ -31,7 +37,7 @@ import {
 import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../common/interfaces/request-context.interface';
-import { MenuItem, Role } from '../../generated/prisma/client';
+import { Role } from '../../generated/prisma/client';
 import { BookingResponseDto } from '../bookings/dto/booking-response.dto';
 import { BookingWithRelations } from '../bookings/bookings.repository';
 import {
@@ -41,7 +47,23 @@ import {
   PreOrderItemsDto,
   UpdateMenuItemDto,
 } from './dto/menu.dto';
+import type { ImageUploadFile } from '../../infra/storage/image-storage.service';
+import { MAX_IMAGE_BYTES } from '../../infra/storage/storage.utils';
+import { MenuItemWithImage } from './menu.repository';
 import { MenuService } from './menu.service';
+
+const IMAGE_UPLOAD_OPTIONS = {
+  storage: memoryStorage(),
+  limits: { fileSize: MAX_IMAGE_BYTES, files: 1 },
+};
+
+const IMAGE_UPLOAD_BODY = {
+  schema: {
+    type: 'object',
+    required: ['image'],
+    properties: { image: { type: 'string', format: 'binary' } },
+  },
+};
 
 @ApiTags('Menu')
 @Controller()
@@ -55,7 +77,7 @@ export class MenuController {
   list(
     @Query() query: ListMenuQueryDto,
     @OptionalCurrentUser() user: AuthenticatedUser | null,
-  ): Promise<MenuItem[]> {
+  ): Promise<MenuItemWithImage[]> {
     return this.menuService.list(query, user);
   }
 
@@ -66,7 +88,7 @@ export class MenuController {
   @ApiCreatedResponse({ type: MenuItemResponseDto })
   @ApiBadRequestResponse()
   @ApiForbiddenResponse()
-  create(@Body() dto: CreateMenuItemDto): Promise<MenuItem> {
+  create(@Body() dto: CreateMenuItemDto): Promise<MenuItemWithImage> {
     return this.menuService.create(dto);
   }
 
@@ -81,7 +103,7 @@ export class MenuController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateMenuItemDto,
-  ): Promise<MenuItem> {
+  ): Promise<MenuItemWithImage> {
     return this.menuService.update(id, dto);
   }
 
@@ -95,6 +117,55 @@ export class MenuController {
   @ApiForbiddenResponse()
   async deactivate(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.menuService.deactivate(id);
+  }
+
+  @Post('menu/:id/image')
+  @Roles(Role.ADMIN)
+  @ApiBearerAuth()
+  @UseInterceptors(FileInterceptor('image', IMAGE_UPLOAD_OPTIONS))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(IMAGE_UPLOAD_BODY)
+  @ApiOperation({ summary: 'Upload a menu item image (JPEG, PNG or WebP, max 2 MB, admin)' })
+  @ApiCreatedResponse({ type: MenuItemResponseDto })
+  @ApiBadRequestResponse()
+  @ApiConflictResponse()
+  @ApiNotFoundResponse()
+  @ApiForbiddenResponse()
+  uploadImage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file?: ImageUploadFile,
+  ): Promise<MenuItemWithImage> {
+    return this.menuService.uploadImage(id, file, false);
+  }
+
+  @Put('menu/:id/image')
+  @Roles(Role.ADMIN)
+  @ApiBearerAuth()
+  @UseInterceptors(FileInterceptor('image', IMAGE_UPLOAD_OPTIONS))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(IMAGE_UPLOAD_BODY)
+  @ApiOperation({ summary: 'Replace a menu item image (JPEG, PNG or WebP, max 2 MB, admin)' })
+  @ApiOkResponse({ type: MenuItemResponseDto })
+  @ApiBadRequestResponse()
+  @ApiNotFoundResponse()
+  @ApiForbiddenResponse()
+  replaceImage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file?: ImageUploadFile,
+  ): Promise<MenuItemWithImage> {
+    return this.menuService.uploadImage(id, file, true);
+  }
+
+  @Delete('menu/:id/image')
+  @Roles(Role.ADMIN)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Delete a menu item image (admin)' })
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse()
+  @ApiForbiddenResponse()
+  async removeImage(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    await this.menuService.deleteImage(id);
   }
 
   @Put('bookings/:id/items')

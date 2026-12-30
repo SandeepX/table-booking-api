@@ -11,6 +11,7 @@ import { ConfigService } from '@nestjs/config';
 import argon2 from 'argon2';
 import { AuthTokenType, Role } from '../../generated/prisma/client';
 import { isUniqueConstraintError } from '../../common/utils/database-errors';
+import { buildPublicImageUrl } from '../../infra/storage/storage.utils';
 import { NotificationsService } from '../notifications/notifications.service';
 import { toPublicUser, UsersRepository } from '../users/users.repository';
 import { AuthTokensRepository } from './auth-tokens.repository';
@@ -36,6 +37,8 @@ const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
   private readonly enforceEmailVerification: boolean;
+  private readonly imagePublicBaseUrl: string;
+  private readonly imageBucket: string;
 
   constructor(
     private readonly users: UsersRepository,
@@ -47,6 +50,18 @@ export class AuthService {
   ) {
     this.enforceEmailVerification =
       config.get<boolean>('ENFORCE_EMAIL_VERIFICATION', false);
+    this.imagePublicBaseUrl = config.get<string>(
+      'S3_PUBLIC_URL',
+      'http://localhost:9000',
+    );
+    this.imageBucket = config.get<string>('S3_BUCKET', 'menu-images');
+  }
+
+  private publicUser(user: Parameters<typeof toPublicUser>[0]) {
+    return toPublicUser(
+      user,
+      buildPublicImageUrl(this.imagePublicBaseUrl, this.imageBucket, user.imageKey),
+    );
   }
 
   async register(dto: RegisterDto): Promise<AuthResponseDto> {
@@ -88,7 +103,7 @@ export class AuthService {
     );
 
     const tokens = await this.tokens.issueTokens(user);
-    return { user: toPublicUser(user), ...tokens };
+    return { user: this.publicUser(user), ...tokens };
   }
 
   async login(dto: LoginDto): Promise<AuthResponseDto> {
@@ -119,13 +134,13 @@ export class AuthService {
     }
 
     const tokens = await this.tokens.issueTokens(user);
-    return { user: toPublicUser(user), ...tokens };
+    return { user: this.publicUser(user), ...tokens };
   }
 
   async refresh(refreshToken: string): Promise<AuthResponseDto> {
     const { user, tokens } =
       await this.tokens.rotateRefreshToken(refreshToken);
-    return { user: toPublicUser(user), ...tokens };
+    return { user: this.publicUser(user), ...tokens };
   }
 
   async logout(refreshToken: string): Promise<void> {
@@ -216,7 +231,7 @@ export class AuthService {
     }
 
     const tokens = await this.tokens.issueTokens(user);
-    return { user: toPublicUser(user), ...tokens };
+    return { user: this.publicUser(user), ...tokens };
   }
 
   /** Sends a password reset link. Always succeeds to avoid email enumeration. */
