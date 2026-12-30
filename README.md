@@ -169,6 +169,16 @@ npm run dev
 | Staff (Main Branch) | `staff@tablebooking.local` | `Staff@12345` |
 | Customer | `customer@tablebooking.local` | `Customer@12345` |
 
+### Khalti test details
+
+Use these details in the Khalti sandbox checkout:
+
+| Field | Value |
+| --- | --- |
+| Khalti ID | `9800000005` |
+| MPIN | `1111` |
+| OTP | `987654` |
+
 ## Environment Variables
 
 See `.env.example` for all variables. Important ones:
